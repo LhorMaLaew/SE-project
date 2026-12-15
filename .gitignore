@@ -22,3 +22,7 @@ Thumbs.db
 
 # course material (not part of the product)
 about/
+
+# sample apps cloned locally for building images (they have their own repos)
+pf-backend/
+pf-frontend/
