@@ -19,7 +19,7 @@
 
 ## Links
 - Board: https://github.com/users/Oftennnn/projects/2
-- Deployed (staging): _TBD_
+- Deployed (staging): https://se03.cpecmu.com (deploy guide: [deploy/README.md](deploy/README.md))
 - Project website: _TBD_
 - Demo video: _TBD_
 
