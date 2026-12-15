@@ -1,0 +1,19 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # TODO (Sprint 0): เลือก stack แล้วเติมขั้นตอนจริง
+      # - setup (node/python/java)
+      # - install dependencies
+      # - lint
+      # - unit tests
+      # - integration tests
+      - name: Placeholder
+        run: echo "CI skeleton - replace with real build/lint/test steps"
