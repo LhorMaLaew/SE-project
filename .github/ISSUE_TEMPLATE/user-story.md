@@ -1,14 +1,18 @@
 ---
-name: User story
-about: ฟีเจอร์ใหม่ใน product backlog
-labels: user-story
+name: Product Backlog Item (User Story)
+about: Create a User Story, NFR, Discovery, or Spike item for Ngan Tun
+title: "[PBI] "
+labels: ""
+assignees: ""
 ---
-**As a** [user] **I want** [goal] **so that** [benefit]
 
-## Acceptance criteria
-- **Given** ... **When** ... **Then** ...
+## User Story / Description
+As a `<role>`, I want `<goal>`, so that `<benefit>`.
 
-## Notes
-- Priority (MoSCoW): must / should / could / won't
-- Release: 1 / 2
-- Estimate (story points / T-shirt):
+## Acceptance Criteria
+- **Given** `<initial context>`, **when** `<action>`, **then** `<expected outcome>`.
+- **Given** `<invalid/edge-case context>`, **when** `<action>`, **then** `<error handling / safe fallback>`.
+
+## Notes / Dependencies
+- Related Epic / Proposal ID:
+- UI / Figma Reference (if any):
