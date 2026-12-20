@@ -2,7 +2,7 @@
 
 โปรเจกต์รายวิชา Software Engineering (261361) ภาคการศึกษา 2/2569 — วิศวกรรมคอมพิวเตอร์ มหาวิทยาลัยเชียงใหม่
 
-[![CI](https://github.com/Oftennnn/SE-project/actions/workflows/ci.yml/badge.svg)](https://github.com/Oftennnn/SE-project/actions/workflows/ci.yml)
+[![CI](https://github.com/LhorMaLaew/SE-project/actions/workflows/ci.yml/badge.svg)](https://github.com/LhorMaLaew/SE-project/actions/workflows/ci.yml)
 
 ## About the project
 <!-- TODO: ชื่อโปรเจกต์, ลูกค้า (client), ปัญหาที่แก้, ผู้ใช้หลัก -->
@@ -18,7 +18,7 @@
 | _TBD_ | Developers |
 
 ## Links
-- Board: https://github.com/users/Oftennnn/projects/2
+- Board: https://github.com/orgs/LhorMaLaew/projects/1
 - Deployed (staging): https://se03.cpecmu.com (deploy guide: [deploy/README.md](deploy/README.md))
 - Project website: _TBD_
 - Demo video: _TBD_
@@ -52,7 +52,7 @@
 <!-- TODO (Sprint 0): เติมหลังเลือก tech stack -->
 ```bash
 # clone
-git clone https://github.com/Oftennnn/SE-project.git
+git clone https://github.com/LhorMaLaew/SE-project.git
 cd SE-project
 
 # install / run / test
