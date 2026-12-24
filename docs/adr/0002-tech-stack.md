@@ -1,38 +1,50 @@
-# ADR-0002: Tech stack for Ngan Tun
+# ADR-0002: Architecture style and tech stack
 - Status: proposed (to be confirmed at the team meeting on 2026-12-25)
 - Date: 2026-12-24
 - Deciders: team (Tech Lead: Kamin Inthanon)
+- Related: ADR-0001 (migrations), ADR-0003 (database), #34, #35, #36, #23, #25, #26
 
 ## Context
 Ngan Tun is a web platform for work-study job posting, application, weighted hour logging, sPLO V5 rubric evaluation and CSV/API export
 (see `docs/prd.md`). It has three roles (SD Admin, Job Poster, Student), PDF resume upload, PDPA-sensitive data and no real-time or ML needs.
+It is a data-centred application: most of its value is in relational data (students, jobs, applications, hours, scores) and in reports over it.
 
 Constraints:
 - **Course**: one repository per team; GitHub Actions runs build, lint, unit and integration tests on every PR; `main` deploys to staging;
-  one-command or CI-based deploy; tests must grow every sprint; OpenAPI file, DB schema file and C4 diagrams are graded.
-- **Server**: faculty VM (group SE03, frontend port 6003) running Docker Compose with PostgreSQL. A working deployment based on the
-  instructor's template (`deploy/`) already exists. The VM is reachable only from the CMU network/VPN.
+  one-command or CI-based deploy; tests must grow every sprint; OpenAPI file, DB schema file and C4 diagrams are graded; every member
+  merges code or test PRs each sprint.
+- **Hosting**: a faculty VM running Docker Compose, reachable only from the CMU network/VPN.
 - **Team** (Team CV): TypeScript/JavaScript, React, Vite, Tailwind, Next.js, Express.js, Laravel, Spring Boot, PostgreSQL, Docker,
   GitHub Actions, Postman/Bruno. 3 backend, 2 frontend/UX, 1 QA, 1 Tech Lead.
-- **Schedule**: test plan 27 Dec, SRDS Part 2 (design baseline) 3 Jan, Sprint 1 mini demo 7 Jan, Release 1 tag 7 Feb.
+- **Schedule**: test plan 27 Dec, SRDS Part 2 (design baseline) 3 Jan, Sprint 1 mini demo 7 Jan, Release 1 tag 7 Feb, with two reading weeks in between.
 
 ## Options considered
 | Option | Pros | Cons |
 |---|---|---|
-| **A. TypeScript: Express + Drizzle + PostgreSQL, React + Vite + Tailwind (nginx), Docker Compose** | Matches instructor template and the working deployment; one language across the team; most members already use it; TA can help | Two services to maintain; migrations must be committed (see ADR-0001) |
-| B. Next.js full-stack + PostgreSQL | One deployable unit; familiar to some members | Differs from template (new compose/nginx setup); mixes UI and API concerns, harder to split work by role |
-| C. Laravel (Blade/Inertia) or Spring Boot + React | Strong frameworks; some members experienced | Only part of the team knows them; splits the team; separate CI/test toolchains |
-| D. Supabase / Firebase (BaaS) | Fast to start | Data would live outside the faculty server (PDPA); conflicts with the Docker deploy requirement |
+| **A. TypeScript, separate API and web in one monorepo: Express + Drizzle + PostgreSQL, React + Vite + Tailwind** | One language; backend and frontend can work in parallel against an OpenAPI contract; API is testable on its own; C4 containers map one-to-one to what runs | Two applications to build and deploy; contract can drift from code |
+| B. Next.js full-stack + PostgreSQL | One deployable unit; familiar to some members | UI and API in one codebase, so work is harder to split by role; contract is implicit; harder API-level testing for QA |
+| C. Laravel (Blade/Inertia) or Spring Boot + React | Strong frameworks; some members experienced | Only part of the team knows them; splits the team; separate CI and test toolchains |
+| D. Supabase / Firebase (BaaS) | Fast to start | Business rules would sit in database policies that are hard to test; student data leaves the team's control (PDPA); NoSQL (Firebase) fits relational reports poorly |
 
 ## Decision (proposed)
-Option A, in a **monorepo** (one repository per team): `apps/api`, `apps/web`, `deploy/`, `docs/`.
-- Backend: Node.js + TypeScript, Express, Drizzle ORM, PostgreSQL. **Migration files are committed** and applied on container start.
-- Frontend: React + Vite + Tailwind, served by nginx, proxying `/api` to the backend (as in the template).
-- API contract: OpenAPI file in `docs/architecture/`; DB schema file linked from docs.
-- Testing: Vitest (unit), Supertest (API integration), Playwright (end-to-end, QA); ESLint + Prettier; coverage reported in CI.
-  The `Tests` field on the board links each finished item to its test (RTM).
-- CI/CD: GitHub Actions builds, lints and tests on every PR; images built on `main` and pushed to a registry; staging update strategy
-  to be decided (see Open points).
+Option A, in a **monorepo** (pnpm workspace; one repository per team).
+
+| Layer | Choice |
+|---|---|
+| Repository layout | `apps/api`, `apps/web`, `packages/shared` (shared zod schemas and types), `deploy/`, `docs/` |
+| Database | PostgreSQL (details in ADR-0003) |
+| ORM and migrations | **Drizzle ORM and drizzle-kit**; migration SQL files are **committed** and applied on container start (ADR-0001) |
+| Backend | Node.js, TypeScript, Express; request validation with zod |
+| API contract | REST, described by an OpenAPI file in `docs/api/openapi.yaml` |
+| Frontend | React, Vite, TypeScript, Tailwind CSS, TanStack Query, React Hook Form; served by nginx, which proxies `/api` to the backend |
+| Testing | Vitest (unit), Supertest (API integration against a real PostgreSQL), Playwright (end-to-end, QA); the board's `Tests` field links each finished item to its test (RTM) |
+| Quality | ESLint, Prettier, `tsc --noEmit`; coverage reported in CI |
+| Delivery | Docker images for api and web; GitHub Actions builds, lints and tests every PR and builds images on `main`; staging update path in Open points |
+
+Why Drizzle: the schema is written in TypeScript and queries stay close to SQL, which suits the reporting needs (weighted hours per student
+per semester, audit log, CSV export). It has no code-generation step and no query-engine binary to ship in the Docker image, and
+`drizzle-zod` can reuse table definitions for validation. Prisma was considered as the alternative: it has strong migration tooling and
+documentation, but it adds a generate step and an engine binary to the image.
 
 ## Open points (to settle at the meeting)
 1. **Staging deploy path**: GitHub-hosted runners cannot SSH into a private VPN address. Candidates: self-hosted runner on the VM
@@ -40,9 +52,21 @@ Option A, in a **monorepo** (one repository per team): `apps/api`, `apps/web`, `
 2. **Image registry**: GHCR under the organization vs. a personal Docker Hub account.
 3. **Authentication for Release 1**: email + password with synthetic users, or CMU OAuth (to confirm with the client; tracked in the spike #36).
 4. **Private repository**: the syllabus requires a private repo with the instructor as a Read collaborator; check branch protection on the free organization plan.
+5. **Team familiarity with Drizzle**: confirm at the meeting who has used it; plan a short spike if few have.
 
 ## Consequences
-- Reuses a deployment path that is already proven on the faculty VM, reducing Sprint 0 risk.
-- Everyone can contribute PRs in one language; roles map to areas (api, web, tests, deploy).
-- Needs discipline on migrations, OpenAPI and test growth, all of which are graded.
+Positive:
+- Backend and frontend start in parallel once the OpenAPI contract is agreed; QA can test the API before the UI exists.
+- Everyone can contribute PRs in one language; roles map to areas (api, web, tests, deploy), which supports the individual contribution rule.
+- Shared zod schemas keep validation consistent between api and web.
+
+Negative and risks:
+- Two applications and a shared package to maintain; CORS or proxy and session handling must be set up.
+- OpenAPI can drift from the code; mitigate by validating requests and responses against it in CI (to be set up in #34).
+- Drizzle is younger than Prisma and may be less familiar; mitigate with a spike in Sprint 0 and a schema review.
 - If the team picks another option, this ADR is superseded by a new one and `deploy/` must be adapted.
+
+## Related NFRs
+- #23 CI security and secret scanning: one monorepo gives one CI pipeline, with Dependabot and secret scanning enabled on it.
+- #25 PDPA access control: role checks are enforced in API middleware, never only in the UI, and tests cover every role.
+- #26 Response time: PostgreSQL with indexed queries and a simple two-tier design, measured on staging.
