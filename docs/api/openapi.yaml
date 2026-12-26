@@ -1,0 +1,1759 @@
+openapi: 3.0.3
+info:
+  title: Ngan Tun API
+  version: 1.0.0-draft.2
+  description: |
+    API contract for **Release 1** of Ngan Tun, the work-study job platform of the Faculty of Engineering, CMU.
+
+    ### Conventions
+    - JSON uses `camelCase`. IDs are UUIDs. Timestamps are ISO 8601 in UTC; `workDate`, `startTime` and `endTime` are Asia/Bangkok local time.
+    - Each operation lists the roles that may call it (`x-roles`) and the backlog items it covers (`x-issues`).
+    - Lists return `{ items: [...] }`. Long lists also return `page`, `pageSize` and `total`.
+
+    ### Access control (NFR #25)
+    - No valid session: `401`. Signed in, but wrong role or not a party to the record: `403`, with no record data in the body.
+    - Resumes, applications, work logs and evaluations are readable only by the student concerned, the job poster who owns the job, and SD Admin.
+
+    ### Status codes
+    `401` not signed in, `403` not allowed, `404` not found, `409` conflicts with the current state,
+    `413`/`415` bad resume file, `422` input fails validation (see `details`).
+
+    ### Provisional parts
+    - Sign-in method: email + password for now, CMU OAuth is still open (ADR-0002).
+    - Incentive rules and the sub-criteria limit wait for #42, required hours per tier for #43, CSV columns for #36.
+    - Not decided by the team yet: application deadline, whether hours can be logged after the working day,
+      choice-type screening questions, storing PDPA consent, e-mail notices, and an audit log view.
+    - sPLO V5 codes in the examples are placeholders until the official list is confirmed.
+
+    All examples use synthetic data.
+
+servers:
+  - url: http://localhost:3000/api
+    description: Local development
+  - url: https://se03.cpecmu.com/api
+    description: Staging
+
+security:
+  - sessionCookie: []
+
+tags:
+  - name: System
+    description: Health check
+  - name: Auth
+    description: Sign in, sign out and current user
+  - name: Categories
+    description: Job categories, multiplier caps and requests for new categories
+  - name: sPLO
+    description: sPLO V5 competency catalog and rubric (read-only in Release 1)
+  - name: Jobs
+    description: High-Skill job posts and screening questions
+  - name: Applications
+    description: Applying, reviewing applicants and resumes
+  - name: Notifications
+    description: In-app result notices
+  - name: Work logs
+    description: Hours, approval and the student's semester summary
+  - name: Evaluations
+    description: sPLO V5 scores on the 1-4 scale
+  - name: Exports
+    description: CSV files for the Scholarship System and ENGiNX
+  - name: Settings
+    description: Rules that SD Admin can change without a code change
+
+paths:
+  # ---------------------------------------------------------------- System
+  /health:
+    get:
+      tags: [System]
+      operationId: getHealth
+      summary: Check that the API and database are up
+      description: Public. Used by the walking skeleton, CI smoke test and deployment check.
+      security: []
+      x-roles: [PUBLIC]
+      x-issues: [34]
+      responses:
+        '200':
+          description: API and database are reachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          description: Database is not reachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+              example: { status: error, database: down }
+
+  # ---------------------------------------------------------------- Auth
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Sign in
+      description: Public. Sets an HttpOnly session cookie. The error does not reveal whether the email exists.
+      security: []
+      x-roles: [PUBLIC]
+      x-issues: [35]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Signed in. The web app redirects by `role`.
+          headers:
+            Set-Cookie:
+              description: "`sid` session cookie: HttpOnly, Secure, SameSite=Lax"
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401':
+          description: Wrong email or password
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { code: INVALID_CREDENTIALS, message: Email or password is incorrect }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Sign out and end the session
+      description: "Roles: any signed-in user."
+      x-roles: [SD_ADMIN, JOB_POSTER, STUDENT]
+      x-issues: [35]
+      responses:
+        '204': { description: Signed out }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /me:
+    get:
+      tags: [Auth]
+      operationId: getMe
+      summary: Get my profile and role
+      description: "Roles: any signed-in user."
+      x-roles: [SD_ADMIN, JOB_POSTER, STUDENT]
+      x-issues: [35]
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ---------------------------------------------------------------- Categories
+  /categories:
+    get:
+      tags: [Categories]
+      operationId: listCategories
+      summary: List job categories
+      description: "Roles: any signed-in user. Only SD Admin sees inactive categories."
+      x-roles: [SD_ADMIN, JOB_POSTER, STUDENT]
+      x-issues: [15, 16, 40]
+      responses:
+        '200':
+          description: Categories
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Categories]
+      operationId: createCategory
+      summary: Create a category with a multiplier cap
+      description: "Roles: SD Admin."
+      x-roles: [SD_ADMIN]
+      x-issues: [40]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryCreate' }
+      responses:
+        '201':
+          description: Created. Job posters can select it immediately.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/DuplicateCategory' }
+        '422':
+          description: Invalid input
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                code: VALIDATION_FAILED
+                message: Some fields are invalid
+                details:
+                  - { field: maxMultiplier, message: Multiplier must be between 1.0x and 2.0x }
+
+  /categories/{categoryId}:
+    parameters:
+      - $ref: '#/components/parameters/CategoryId'
+    patch:
+      tags: [Categories]
+      operationId: updateCategory
+      summary: Edit or deactivate a category
+      description: |
+        Roles: SD Admin. A new cap applies to jobs published afterwards; existing jobs keep their multiplier.
+        Categories are deactivated with `isActive: false`, never deleted, because jobs refer to them.
+      x-roles: [SD_ADMIN]
+      x-issues: [40]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/DuplicateCategory' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /category-requests:
+    get:
+      tags: [Categories]
+      operationId: listCategoryRequests
+      summary: List category requests
+      description: "Roles: SD Admin (all requests), Job Poster (own requests only)."
+      x-roles: [SD_ADMIN, JOB_POSTER]
+      x-issues: [41]
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/CategoryRequestStatus' }
+      responses:
+        '200':
+          description: Category requests, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/CategoryRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Categories]
+      operationId: createCategoryRequest
+      summary: Request a new category
+      description: "Roles: Job Poster."
+      x-roles: [JOB_POSTER]
+      x-issues: [41]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryRequestCreate' }
+      responses:
+        '201':
+          description: Created with status `PENDING_SD_APPROVAL`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CategoryRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /category-requests/{requestId}/approve:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      tags: [Categories]
+      operationId: approveCategoryRequest
+      summary: Approve a request and create the category
+      description: "Roles: SD Admin. SD Admin sets the final cap, which may differ from the proposed multiplier."
+      x-roles: [SD_ADMIN]
+      x-issues: [41]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [maxMultiplier]
+              properties:
+                maxMultiplier: { $ref: '#/components/schemas/Multiplier' }
+      responses:
+        '200':
+          description: Approved. `categoryId` points to the new category.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CategoryRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Request was already decided, or a category with this name exists
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                decided:
+                  value: { code: INVALID_STATE, message: This item has already been processed }
+                duplicate:
+                  value: { code: DUPLICATE_CATEGORY, message: A category with this name already exists }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /category-requests/{requestId}/reject:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      tags: [Categories]
+      operationId: rejectCategoryRequest
+      summary: Reject a request with a reason
+      description: "Roles: SD Admin. Without a reason the request stays pending and the API returns `422`."
+      x-roles: [SD_ADMIN]
+      x-issues: [41]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 1000 }
+      responses:
+        '200':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CategoryRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidState' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  # ---------------------------------------------------------------- sPLO
+  /splo/rubric:
+    get:
+      tags: [sPLO]
+      operationId: getRubric
+      summary: Get the active sPLO V5 rubric
+      description: |
+        Roles: any signed-in user. Returns 6 domains, 18 sub-criteria and the descriptor of each level (1-4).
+        The catalog is loaded from seed data in Release 1. Each job stores the `rubricVersion` it was published with.
+      x-roles: [SD_ADMIN, JOB_POSTER, STUDENT]
+      x-issues: [15, 16, 27]
+      responses:
+        '200':
+          description: Active rubric
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rubric' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ---------------------------------------------------------------- Jobs
+  /jobs:
+    get:
+      tags: [Jobs]
+      operationId: listJobs
+      summary: Search and filter jobs
+      description: |
+        Roles: any signed-in user. Students see open jobs only. Job posters see open jobs, plus all of
+        their own with `mine=true`. SD Admin sees all jobs. No match returns `200` with an empty `items`.
+      x-roles: [SD_ADMIN, JOB_POSTER, STUDENT]
+      x-issues: [16, 44]
+      parameters:
+        - name: q
+          in: query
+          description: Keyword in title or description
+          schema: { type: string, maxLength: 100 }
+        - name: categoryId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: minMultiplier
+          in: query
+          schema: { $ref: '#/components/schemas/Multiplier' }
+        - name: sploDomain
+          in: query
+          description: Jobs with at least one sub-criterion in this sPLO V5 domain
+          schema: { type: integer, minimum: 1, maximum: 6 }
+        - name: status
+          in: query
+          description: Ignored for students
+          schema: { $ref: '#/components/schemas/JobStatus' }
+        - name: mine
+          in: query
+          description: Job Poster only
+          schema: { type: boolean, default: false }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Jobs, newest first
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageInfo'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/JobSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    post:
+      tags: [Jobs]
+      operationId: createJob
+      summary: Publish a High-Skill job
+      description: |
+        Roles: Job Poster. The job is created with status `OPEN` and stamped with the current semester and rubric version.
+        `multiplier` must not exceed the category cap, and at least one sub-criterion is required.
+      x-roles: [JOB_POSTER]
+      x-issues: [15, 44]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JobCreate' }
+      responses:
+        '201':
+          description: Published
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422':
+          description: Invalid input. `details` names each field to highlight.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                code: VALIDATION_FAILED
+                message: Some fields are invalid
+                details:
+                  - { field: multiplier, message: Multiplier exceeds the category cap of 1.5x }
+                  - { field: subCriterionIds, message: Select at least 1 sPLO sub-criterion }
+
+  /jobs/{jobId}:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    get:
+      tags: [Jobs]
+      operationId: getJob
+      summary: Get a job with its rubric preview and screening questions
+      description: "Roles: any signed-in user. A closed job is still returned so that the page can show \"This job is closed\"."
+      x-roles: [SD_ADMIN, JOB_POSTER, STUDENT]
+      x-issues: [16, 44]
+      responses:
+        '200':
+          description: Job
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Jobs]
+      operationId: updateJob
+      summary: Edit an open job
+      description: |
+        Roles: Job Poster who owns the job. Sending `screeningQuestions` replaces the whole list.
+        Once someone has applied, `categoryId`, `multiplier`, `subCriterionIds` and `screeningQuestions` are locked (`409`),
+        so that all applicants are treated under the same terms.
+      x-roles: [JOB_POSTER]
+      x-issues: [44]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JobUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Job is closed, or a locked field was changed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { code: JOB_TERMS_LOCKED, message: This field cannot change after someone has applied }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /jobs/{jobId}/close:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    post:
+      tags: [Jobs]
+      operationId: closeJob
+      summary: Close a job to new applications
+      description: "Roles: Job Poster who owns the job. Existing applications can still be reviewed."
+      x-roles: [JOB_POSTER]
+      x-issues: [44]
+      responses:
+        '200':
+          description: Closed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidState' }
+
+  # ---------------------------------------------------------------- Applications
+  /jobs/{jobId}/applications:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    get:
+      tags: [Applications]
+      operationId: listJobApplications
+      summary: List applicants of a job
+      description: "Roles: Job Poster who owns the job, SD Admin."
+      x-roles: [SD_ADMIN, JOB_POSTER]
+      x-issues: [25, 45]
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ApplicationStatus' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Applications, oldest first
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageInfo'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/Application' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Applications]
+      operationId: applyToJob
+      summary: Apply with a PDF resume and screening answers
+      description: |
+        Roles: Student. One application per student per job. The server checks the file content, not only its name.
+        A rejected request saves neither the application nor the file.
+      x-roles: [STUDENT]
+      x-issues: [17, 44]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/ApplicationCreate' }
+            encoding:
+              resume: { contentType: application/pdf }
+              answers: { contentType: application/json }
+      responses:
+        '201':
+          description: Saved with status `PENDING_REVIEW`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Job is closed, or the student has already applied
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                closed:
+                  value: { code: JOB_CLOSED, message: This job is closed }
+                duplicate:
+                  value: { code: ALREADY_APPLIED, message: You have already applied to this job }
+        '413':
+          description: Resume is larger than 5 MB
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { code: FILE_TOO_LARGE, message: Resume must be 5 MB or smaller }
+        '415':
+          description: Resume is not a PDF
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { code: UNSUPPORTED_FILE_TYPE, message: Resume must be a PDF file }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /me/applications:
+    get:
+      tags: [Applications]
+      operationId: listMyApplications
+      summary: List my applications and their results
+      description: "Roles: Student."
+      x-roles: [STUDENT]
+      x-issues: [17, 45]
+      responses:
+        '200':
+          description: My applications, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Application' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /applications/{applicationId}:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    get:
+      tags: [Applications]
+      operationId: getApplication
+      summary: Get one application with its answers
+      description: "Roles: the student who applied, the Job Poster who owns the job, SD Admin."
+      x-roles: [SD_ADMIN, JOB_POSTER, STUDENT]
+      x-issues: [25, 45]
+      responses:
+        '200':
+          description: Application
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /applications/{applicationId}/resume:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    get:
+      tags: [Applications]
+      operationId: downloadResume
+      summary: Download the resume
+      description: |
+        Roles: the student who applied, the Job Poster who owns the job, SD Admin.
+        The file is always served through this check. It has no public or shareable URL.
+      x-roles: [SD_ADMIN, JOB_POSTER, STUDENT]
+      x-issues: [25, 45]
+      responses:
+        '200':
+          description: PDF file
+          headers:
+            Cache-Control:
+              description: Always `private, no-store`
+              schema: { type: string }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /applications/{applicationId}/accept:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    post:
+      tags: [Applications]
+      operationId: acceptApplication
+      summary: Accept an applicant and notify the student
+      description: "Roles: Job Poster who owns the job. The student can log work hours from then on."
+      x-roles: [JOB_POSTER]
+      x-issues: [45]
+      responses:
+        '200':
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Already decided, or all openings are filled
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { code: NO_OPENINGS_LEFT, message: All openings for this job are filled }
+
+  /applications/{applicationId}/reject:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    post:
+      tags: [Applications]
+      operationId: rejectApplication
+      summary: Reject an applicant and notify the student
+      description: "Roles: Job Poster who owns the job."
+      x-roles: [JOB_POSTER]
+      x-issues: [45]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message:
+                  type: string
+                  maxLength: 1000
+                  description: Optional message shown to the student
+      responses:
+        '200':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidState' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  # ---------------------------------------------------------------- Notifications
+  /me/notifications:
+    get:
+      tags: [Notifications]
+      operationId: listMyNotifications
+      summary: List my in-app notifications
+      description: "Roles: any signed-in user."
+      x-roles: [SD_ADMIN, JOB_POSTER, STUDENT]
+      x-issues: [45]
+      responses:
+        '200':
+          description: Latest 50 notifications, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Notification' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /me/notifications/{notificationId}/read:
+    parameters:
+      - name: notificationId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Notifications]
+      operationId: markNotificationRead
+      summary: Mark a notification as read
+      description: "Roles: the user who received it."
+      x-roles: [SD_ADMIN, JOB_POSTER, STUDENT]
+      x-issues: [45]
+      responses:
+        '204': { description: Marked as read }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- Work logs
+  /work-logs:
+    get:
+      tags: [Work logs]
+      operationId: listWorkLogs
+      summary: List work logs
+      description: "Roles: Student (own logs), Job Poster (logs of own jobs), SD Admin (all). Other people's logs are never included."
+      x-roles: [SD_ADMIN, JOB_POSTER, STUDENT]
+      x-issues: [20, 21, 22]
+      parameters:
+        - name: applicationId
+          in: query
+          description: Logs of one hired student on one job
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          description: "`SUBMITTED` gives the job poster's review queue"
+          schema: { $ref: '#/components/schemas/WorkLogStatus' }
+        - $ref: '#/components/parameters/Semester'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Work logs, latest work date first
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageInfo'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/WorkLog' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    post:
+      tags: [Work logs]
+      operationId: createWorkLog
+      summary: Log one work session
+      description: |
+        Roles: Student whose application was accepted (`403` otherwise). `workDate` cannot be in the future,
+        `endTime` must be after `startTime`, and sessions of the same student cannot overlap.
+      x-roles: [STUDENT]
+      x-issues: [20]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WorkLogCreate' }
+      responses:
+        '201':
+          description: Saved with status `SUBMITTED`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkLog' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/WorkLogOverlap' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /work-logs/{workLogId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkLogId'
+    get:
+      tags: [Work logs]
+      operationId: getWorkLog
+      summary: Get one work log
+      description: "Roles: the student who logged it, the Job Poster who owns the job, SD Admin."
+      x-roles: [SD_ADMIN, JOB_POSTER, STUDENT]
+      x-issues: [20, 22]
+      responses:
+        '200':
+          description: Work log
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkLog' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Work logs]
+      operationId: updateWorkLog
+      summary: Correct a work log
+      description: "Roles: the student who logged it. Sets the status back to `SUBMITTED`. An approved log cannot be changed (`409`)."
+      x-roles: [STUDENT]
+      x-issues: [20, 22]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WorkLogUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkLog' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Log is already approved, or it overlaps another session
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                approved:
+                  value: { code: INVALID_STATE, message: An approved work log cannot be changed }
+                overlap:
+                  value: { code: WORK_LOG_OVERLAP, message: This session overlaps another work log }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /work-logs/{workLogId}/approve:
+    parameters:
+      - $ref: '#/components/parameters/WorkLogId'
+    post:
+      tags: [Work logs]
+      operationId: approveWorkLog
+      summary: Approve hours and calculate weighted hours
+      description: |
+        Roles: Job Poster who owns the job. The server calculates `weightedHours = hours x multiplier`,
+        rounded to 2 decimals, and stores the multiplier used. Clients never send weighted hours.
+      x-roles: [JOB_POSTER]
+      x-issues: [22]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                feedback: { type: string, maxLength: 1000 }
+                rating: { type: integer, minimum: 1, maximum: 5, description: Optional star rating }
+      responses:
+        '200':
+          description: Approved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkLog' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidState' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /work-logs/{workLogId}/request-revision:
+    parameters:
+      - $ref: '#/components/parameters/WorkLogId'
+    post:
+      tags: [Work logs]
+      operationId: requestWorkLogRevision
+      summary: Send a work log back with feedback
+      description: "Roles: Job Poster who owns the job. Feedback is required so that the student knows what to correct."
+      x-roles: [JOB_POSTER]
+      x-issues: [22]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [feedback]
+              properties:
+                feedback: { type: string, minLength: 1, maxLength: 1000 }
+      responses:
+        '200':
+          description: Status is now `REVISION_REQUESTED`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkLog' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidState' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /me/work-summary:
+    get:
+      tags: [Work logs]
+      operationId: getMyWorkSummary
+      summary: Get my hours against the scholarship target and my sPLO results
+      description: "Roles: Student. Counts approved work logs only. Without `semester` it uses the current one."
+      x-roles: [STUDENT]
+      x-issues: [21, 43]
+      parameters:
+        - $ref: '#/components/parameters/Semester'
+      responses:
+        '200':
+          description: Semester summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  # ---------------------------------------------------------------- Evaluations
+  /applications/{applicationId}/evaluation:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    get:
+      tags: [Evaluations]
+      operationId: getEvaluation
+      summary: Get a student's sPLO evaluation for a job
+      description: "Roles: the student evaluated, the Job Poster who owns the job, SD Admin."
+      x-roles: [SD_ADMIN, JOB_POSTER, STUDENT]
+      x-issues: [21, 25, 27]
+      responses:
+        '200':
+          description: Evaluation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Evaluation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Evaluations]
+      operationId: saveEvaluation
+      summary: Score a student on the job's sub-criteria (levels 1-4)
+      description: |
+        Roles: Job Poster who owns the job. `scores` must hold exactly one level for each sub-criterion of the job (`422` otherwise).
+        Level 3 or higher counts as passed. Saving again replaces the earlier scores.
+      x-roles: [JOB_POSTER]
+      x-issues: [27]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EvaluationSave' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Evaluation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The student was not accepted for this job
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { code: INVALID_STATE, message: Only accepted students can be evaluated }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  # ---------------------------------------------------------------- Exports
+  /exports/hours.csv:
+    get:
+      tags: [Exports]
+      operationId: exportHours
+      summary: Export approved weighted hours for the Scholarship System
+      description: "Roles: SD Admin. Approved work logs only. Columns are provisional until #36 is answered."
+      x-roles: [SD_ADMIN]
+      x-issues: [28, 36]
+      parameters:
+        - $ref: '#/components/parameters/RequiredSemester'
+      responses:
+        '200':
+          description: UTF-8 CSV with a header row. No data gives the header row only.
+          headers:
+            Content-Disposition: { $ref: '#/components/headers/ContentDisposition' }
+          content:
+            text/csv:
+              schema: { type: string }
+              example: |
+                studentId,semester,jobId,approvedHours,multiplier,weightedHours
+                600000001,2569-2,7b0e7c0e-5a51-4f0b-9a55-0f5b6c1d2e3f,10.00,1.5,15.00
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /exports/splo-scores.csv:
+    get:
+      tags: [Exports]
+      operationId: exportSploScores
+      summary: Export sPLO V5 scores for ENGiNX
+      description: "Roles: SD Admin. Columns are provisional until #36 is answered."
+      x-roles: [SD_ADMIN]
+      x-issues: [28, 36]
+      parameters:
+        - $ref: '#/components/parameters/RequiredSemester'
+      responses:
+        '200':
+          description: UTF-8 CSV with a header row. No data gives the header row only.
+          headers:
+            Content-Disposition: { $ref: '#/components/headers/ContentDisposition' }
+          content:
+            text/csv:
+              schema: { type: string }
+              example: |
+                studentId,semester,jobId,rubricVersion,sploCode,level,passed
+                600000001,2569-2,7b0e7c0e-5a51-4f0b-9a55-0f5b6c1d2e3f,V5,6.1,3,true
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  # ---------------------------------------------------------------- Settings
+  /settings:
+    get:
+      tags: [Settings]
+      operationId: getSettings
+      summary: Get the platform rules
+      description: "Roles: any signed-in user. The job form uses `maxSubCriteriaPerJob`."
+      x-roles: [SD_ADMIN, JOB_POSTER, STUDENT]
+      x-issues: [15, 42]
+      responses:
+        '200':
+          description: Current settings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Settings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Settings]
+      operationId: updateSettings
+      summary: Change the platform rules
+      description: "Roles: SD Admin. Applies to jobs published afterwards."
+      x-roles: [SD_ADMIN]
+      x-issues: [42]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SettingsUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Settings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /scholarship-tiers:
+    get:
+      tags: [Settings]
+      operationId: listScholarshipTiers
+      summary: List scholarship tiers and required hours
+      description: "Roles: SD Admin."
+      x-roles: [SD_ADMIN]
+      x-issues: [43]
+      responses:
+        '200':
+          description: Tiers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ScholarshipTier' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /scholarship-tiers/{tierId}:
+    parameters:
+      - name: tierId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [Settings]
+      operationId: updateScholarshipTier
+      summary: Change the required hours of a tier
+      description: "Roles: SD Admin."
+      x-roles: [SD_ADMIN]
+      x-issues: [43]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requiredHours]
+              properties:
+                requiredHours: { type: number, minimum: 0, example: 40 }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScholarshipTier' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: sid
+
+  headers:
+    ContentDisposition:
+      description: "Example: `attachment; filename=\"hours-2569-2.csv\"`"
+      schema: { type: string }
+
+  parameters:
+    CategoryId:
+      name: categoryId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    RequestId:
+      name: requestId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    JobId:
+      name: jobId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ApplicationId:
+      name: applicationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    WorkLogId:
+      name: workLogId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Semester:
+      name: semester
+      in: query
+      description: Buddhist year and semester
+      schema: { $ref: '#/components/schemas/Semester' }
+    RequiredSemester:
+      name: semester
+      in: query
+      required: true
+      description: Buddhist year and semester
+      schema: { $ref: '#/components/schemas/Semester' }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    Unauthorized:
+      description: Not signed in, or the session has expired
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { code: UNAUTHORIZED, message: Please sign in }
+    Forbidden:
+      description: "Wrong role, or not a party to this record. No record data is returned (NFR #25)."
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { code: FORBIDDEN, message: You do not have access to this resource }
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { code: NOT_FOUND, message: Resource not found }
+    ValidationFailed:
+      description: Input fails validation
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            code: VALIDATION_FAILED
+            message: Some fields are invalid
+            details:
+              - { field: fieldName, message: This field is required }
+    InvalidState:
+      description: The record's current status does not allow this action, for example it was already decided
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { code: INVALID_STATE, message: This item has already been processed }
+    DuplicateCategory:
+      description: A category with this name already exists
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { code: DUPLICATE_CATEGORY, message: A category with this name already exists }
+    WorkLogOverlap:
+      description: The session overlaps another work log of the same student
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { code: WORK_LOG_OVERLAP, message: This session overlaps another work log }
+
+  schemas:
+    # ---------- shared
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable code for the web app and tests
+        message: { type: string }
+        details:
+          type: array
+          description: Present for `422`
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }
+    PageInfo:
+      type: object
+      required: [page, pageSize, total]
+      properties:
+        page: { type: integer, example: 1 }
+        pageSize: { type: integer, example: 20 }
+        total: { type: integer, example: 1 }
+    Multiplier:
+      type: number
+      minimum: 1
+      maximum: 2
+      example: 1.5
+    Semester:
+      type: string
+      pattern: '^\d{4}-[123]$'
+      example: 2569-2
+    Health:
+      type: object
+      required: [status, database]
+      properties:
+        status: { type: string, enum: [ok, error], example: ok }
+        database: { type: string, enum: [up, down], example: up }
+
+    # ---------- users
+    Role:
+      type: string
+      enum: [SD_ADMIN, JOB_POSTER, STUDENT]
+      description: CO_EVALUATOR is added in Release 2
+      example: STUDENT
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: student.a@example.com }
+        password: { type: string, format: password, minLength: 1, example: synthetic-password }
+    User:
+      type: object
+      required: [id, email, displayName, role]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email, example: student.a@example.com }
+        displayName: { type: string, example: Student A }
+        role: { $ref: '#/components/schemas/Role' }
+        studentId:
+          type: string
+          nullable: true
+          description: Students only
+          example: '600000001'
+        scholarshipTierId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Students only
+    PersonRef:
+      type: object
+      required: [id, displayName]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string, example: Student A }
+
+    # ---------- categories
+    CategoryCreate:
+      type: object
+      required: [name, maxMultiplier]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, example: Software Development }
+        description: { type: string, maxLength: 1000 }
+        maxMultiplier: { $ref: '#/components/schemas/Multiplier' }
+    CategoryUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, maxLength: 1000 }
+        maxMultiplier: { $ref: '#/components/schemas/Multiplier' }
+        isActive: { type: boolean }
+    Category:
+      type: object
+      required: [id, name, jobType, maxMultiplier, isActive]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: Software Development }
+        description: { type: string }
+        jobType:
+          type: string
+          enum: [HIGH_SKILL]
+          description: GENERAL is added in Release 2
+        maxMultiplier: { $ref: '#/components/schemas/Multiplier' }
+        isActive: { type: boolean, example: true }
+    CategoryRequestStatus:
+      type: string
+      enum: [PENDING_SD_APPROVAL, APPROVED, REJECTED]
+    CategoryRequestCreate:
+      type: object
+      required: [name, description, proposedMultiplier]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, example: Data Annotation }
+        description: { type: string, minLength: 1, maxLength: 1000, example: Labelling images for a research project }
+        proposedMultiplier: { $ref: '#/components/schemas/Multiplier' }
+    CategoryRequest:
+      allOf:
+        - $ref: '#/components/schemas/CategoryRequestCreate'
+        - type: object
+          required: [id, status, requestedBy, createdAt]
+          properties:
+            id: { type: string, format: uuid }
+            status: { $ref: '#/components/schemas/CategoryRequestStatus' }
+            requestedBy: { $ref: '#/components/schemas/PersonRef' }
+            rejectionReason: { type: string, nullable: true }
+            categoryId:
+              type: string
+              format: uuid
+              nullable: true
+              description: Set when approved
+            createdAt: { type: string, format: date-time }
+
+    # ---------- sPLO
+    SploLevel:
+      type: integer
+      minimum: 1
+      maximum: 4
+      description: 3 or higher is a pass
+      example: 3
+    SubCriterion:
+      type: object
+      required: [id, code, domain, name, levels]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, description: Must match the ENGiNX code, example: '6.1' }
+        domain: { type: integer, minimum: 1, maximum: 6, example: 6 }
+        name: { type: string, example: Sub-criterion name }
+        levels:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            type: object
+            required: [level, descriptor]
+            properties:
+              level: { $ref: '#/components/schemas/SploLevel' }
+              descriptor: { type: string, example: Behavioural descriptor for this level }
+    Rubric:
+      type: object
+      required: [version, domains]
+      properties:
+        version: { type: string, example: V5 }
+        domains:
+          type: array
+          items:
+            type: object
+            required: [number, name, subCriteria]
+            properties:
+              number: { type: integer, minimum: 1, maximum: 6, example: 6 }
+              name: { type: string, example: Innovation & Digital Tools }
+              subCriteria:
+                type: array
+                items: { $ref: '#/components/schemas/SubCriterion' }
+
+    # ---------- jobs
+    JobStatus:
+      type: string
+      enum: [OPEN, CLOSED]
+    ScreeningQuestion:
+      type: object
+      required: [id, text]
+      properties:
+        id: { type: string, format: uuid }
+        text: { type: string, example: 'Which programming languages have you used?' }
+    ScreeningQuestionTexts:
+      type: array
+      maxItems: 5
+      description: Up to 5 questions. All are required when applying.
+      items: { type: string, minLength: 1, maxLength: 500 }
+      example: ['Which programming languages have you used?']
+    SubCriterionIds:
+      type: array
+      minItems: 1
+      uniqueItems: true
+      description: At least 1. The upper limit is `maxSubCriteriaPerJob` in `/settings`.
+      items: { type: string, format: uuid }
+    JobCreate:
+      type: object
+      required: [title, description, categoryId, multiplier, subCriterionIds, openings]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200, example: Web developer for a lab website }
+        description: { type: string, minLength: 1, maxLength: 5000, example: Build and test a small website }
+        categoryId: { type: string, format: uuid }
+        multiplier: { $ref: '#/components/schemas/Multiplier' }
+        subCriterionIds: { $ref: '#/components/schemas/SubCriterionIds' }
+        openings: { type: integer, minimum: 1, example: 2 }
+        screeningQuestions: { $ref: '#/components/schemas/ScreeningQuestionTexts' }
+    JobUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, minLength: 1, maxLength: 5000 }
+        categoryId: { type: string, format: uuid }
+        multiplier: { $ref: '#/components/schemas/Multiplier' }
+        subCriterionIds: { $ref: '#/components/schemas/SubCriterionIds' }
+        openings:
+          type: integer
+          minimum: 1
+          description: Cannot be lower than the number of accepted students
+        screeningQuestions: { $ref: '#/components/schemas/ScreeningQuestionTexts' }
+    JobSummary:
+      type: object
+      required: [id, title, category, multiplier, sploDomains, openings, status, semester, postedBy, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, example: Web developer for a lab website }
+        category:
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string, example: Software Development }
+        multiplier: { $ref: '#/components/schemas/Multiplier' }
+        sploDomains:
+          type: array
+          items: { type: integer, minimum: 1, maximum: 6 }
+          example: [6]
+        openings: { type: integer, example: 2 }
+        status: { $ref: '#/components/schemas/JobStatus' }
+        semester: { $ref: '#/components/schemas/Semester' }
+        postedBy: { $ref: '#/components/schemas/PersonRef' }
+        createdAt: { type: string, format: date-time }
+    Job:
+      allOf:
+        - $ref: '#/components/schemas/JobSummary'
+        - type: object
+          required: [description, rubricVersion, subCriteria, screeningQuestions]
+          properties:
+            description: { type: string }
+            rubricVersion: { type: string, example: V5 }
+            subCriteria:
+              type: array
+              description: Selected sub-criteria with level descriptors (the rubric preview)
+              items: { $ref: '#/components/schemas/SubCriterion' }
+            screeningQuestions:
+              type: array
+              items: { $ref: '#/components/schemas/ScreeningQuestion' }
+
+    # ---------- applications
+    ApplicationStatus:
+      type: string
+      enum: [PENDING_REVIEW, ACCEPTED, REJECTED]
+    ApplicationCreate:
+      type: object
+      required: [resume]
+      properties:
+        resume:
+          type: string
+          format: binary
+          description: PDF, up to 5 MB
+        answers:
+          type: array
+          description: One answer for every screening question of the job. Leave out if the job has none.
+          items: { $ref: '#/components/schemas/ScreeningAnswer' }
+    ScreeningAnswer:
+      type: object
+      required: [questionId, answer]
+      properties:
+        questionId: { type: string, format: uuid }
+        answer: { type: string, minLength: 1, maxLength: 2000, example: TypeScript and Java }
+    Application:
+      type: object
+      required: [id, job, student, status, answers, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        job:
+          type: object
+          required: [id, title, status]
+          properties:
+            id: { type: string, format: uuid }
+            title: { type: string, example: Web developer for a lab website }
+            status: { $ref: '#/components/schemas/JobStatus' }
+        student: { $ref: '#/components/schemas/PersonRef' }
+        status: { $ref: '#/components/schemas/ApplicationStatus' }
+        answers:
+          type: array
+          items: { $ref: '#/components/schemas/ScreeningAnswer' }
+        decisionMessage: { type: string, nullable: true }
+        decidedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    Notification:
+      type: object
+      required: [id, type, message, isRead, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        type:
+          type: string
+          enum:
+            - APPLICATION_ACCEPTED
+            - APPLICATION_REJECTED
+        message: { type: string, example: You were selected for "Web developer for a lab website" }
+        applicationId: { type: string, format: uuid }
+        isRead: { type: boolean, example: false }
+        createdAt: { type: string, format: date-time }
+
+    # ---------- work logs
+    WorkLogStatus:
+      type: string
+      enum: [SUBMITTED, REVISION_REQUESTED, APPROVED]
+    LocalTime:
+      type: string
+      pattern: '^([01]\d|2[0-3]):[0-5]\d$'
+      example: '09:00'
+    WorkLogCreate:
+      type: object
+      required: [applicationId, workDate, startTime, endTime, taskSummary]
+      properties:
+        applicationId:
+          type: string
+          format: uuid
+          description: The accepted application that this work belongs to
+        workDate: { type: string, format: date, example: '2027-02-01' }
+        startTime: { $ref: '#/components/schemas/LocalTime' }
+        endTime: { $ref: '#/components/schemas/LocalTime' }
+        taskSummary: { type: string, minLength: 1, maxLength: 2000, example: Built the contact page }
+    WorkLogUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        workDate: { type: string, format: date }
+        startTime: { $ref: '#/components/schemas/LocalTime' }
+        endTime: { $ref: '#/components/schemas/LocalTime' }
+        taskSummary: { type: string, minLength: 1, maxLength: 2000 }
+    WorkLog:
+      type: object
+      required: [id, applicationId, job, student, workDate, startTime, endTime, hours, taskSummary, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        applicationId: { type: string, format: uuid }
+        job:
+          type: object
+          required: [id, title]
+          properties:
+            id: { type: string, format: uuid }
+            title: { type: string, example: Web developer for a lab website }
+        student: { $ref: '#/components/schemas/PersonRef' }
+        workDate: { type: string, format: date, example: '2027-02-01' }
+        startTime: { $ref: '#/components/schemas/LocalTime' }
+        endTime: { $ref: '#/components/schemas/LocalTime' }
+        hours: { type: number, description: Calculated by the server, example: 3 }
+        taskSummary: { type: string, example: Built the contact page }
+        status: { $ref: '#/components/schemas/WorkLogStatus' }
+        multiplier:
+          type: number
+          nullable: true
+          description: Multiplier used at approval
+          example: 1.5
+        weightedHours:
+          type: number
+          nullable: true
+          description: Set at approval
+          example: 4.5
+        feedback: { type: string, nullable: true }
+        rating: { type: integer, minimum: 1, maximum: 5, nullable: true }
+        reviewedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+    WorkSummary:
+      type: object
+      required: [semester, approvedHours, weightedHours, targetHours, jobs, splo]
+      properties:
+        semester: { $ref: '#/components/schemas/Semester' }
+        approvedHours: { type: number, example: 10 }
+        weightedHours: { type: number, example: 15 }
+        targetHours:
+          type: number
+          nullable: true
+          description: Required hours of the student's scholarship tier. Null if no tier is set.
+          example: 40
+        jobs:
+          type: array
+          items:
+            type: object
+            required: [jobId, title, multiplier, approvedHours, weightedHours]
+            properties:
+              jobId: { type: string, format: uuid }
+              title: { type: string, example: Web developer for a lab website }
+              multiplier: { $ref: '#/components/schemas/Multiplier' }
+              approvedHours: { type: number, example: 10 }
+              weightedHours: { type: number, example: 15 }
+        splo:
+          type: array
+          description: Every score received in this semester
+          items:
+            type: object
+            required: [jobId, code, name, level, passed]
+            properties:
+              jobId: { type: string, format: uuid }
+              code: { type: string, example: '6.1' }
+              name: { type: string, example: Sub-criterion name }
+              level: { $ref: '#/components/schemas/SploLevel' }
+              passed: { type: boolean, example: true }
+
+    # ---------- evaluations
+    EvaluationSave:
+      type: object
+      required: [scores]
+      properties:
+        scores:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [subCriterionId, level]
+            properties:
+              subCriterionId: { type: string, format: uuid }
+              level: { $ref: '#/components/schemas/SploLevel' }
+        comment: { type: string, maxLength: 2000 }
+    Evaluation:
+      type: object
+      required: [applicationId, rubricVersion, scores, evaluatedBy, updatedAt]
+      properties:
+        applicationId: { type: string, format: uuid }
+        rubricVersion: { type: string, example: V5 }
+        scores:
+          type: array
+          items:
+            type: object
+            required: [subCriterionId, code, level, passed]
+            properties:
+              subCriterionId: { type: string, format: uuid }
+              code: { type: string, example: '6.1' }
+              level: { $ref: '#/components/schemas/SploLevel' }
+              passed: { type: boolean, example: true }
+        comment: { type: string, nullable: true }
+        evaluatedBy: { $ref: '#/components/schemas/PersonRef' }
+        updatedAt: { type: string, format: date-time }
+
+    # ---------- settings
+    Settings:
+      type: object
+      required: [currentSemester, maxSubCriteriaPerJob]
+      properties:
+        currentSemester: { $ref: '#/components/schemas/Semester' }
+        maxSubCriteriaPerJob:
+          type: integer
+          minimum: 1
+          maximum: 18
+          description: "Provisional until #42 is answered"
+          example: 5
+    SettingsUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        currentSemester: { $ref: '#/components/schemas/Semester' }
+        maxSubCriteriaPerJob: { type: integer, minimum: 1, maximum: 18 }
+    ScholarshipTier:
+      type: object
+      required: [id, name, requiredHours]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: Tier 1 }
+        requiredHours:
+          type: number
+          description: "Required weighted hours per semester. Placeholder values until #43 is answered."
+          example: 40
