@@ -59,7 +59,7 @@ export const workLogStatus = pgEnum("work_log_status", [
   "APPROVED",
 ]);
 
-// ---------- Scholarship tiers and users (#35, #43) ----------
+// ---------- Scholarship tiers, users and sessions (#35, #43) ----------
 
 /** Required hours are data, not code: the official table is still pending (#43). */
 export const scholarshipTiers = pgTable(
@@ -96,6 +96,31 @@ export const users = pgTable(
       "users_student_fields",
       sql`(${t.role} = 'STUDENT' AND ${t.studentCode} IS NOT NULL) OR (${t.role} <> 'STUDENT' AND ${t.studentCode} IS NULL AND ${t.scholarshipTierId} IS NULL)`,
     ),
+  ],
+);
+
+/**
+ * Server-side sessions behind the `sid` cookie. Only a SHA-256 hash of the token is stored, so a leaked
+ * table cannot be used to sign in. Signing out deletes the row.
+ *
+ * API rule: reject and delete a session whose expires_at has passed.
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    /** SHA-256 of the cookie token, 64 lower-case hex characters. */
+    tokenHash: varchar("token_hash", { length: 64 }).primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("sessions_user_idx").on(t.userId),
+    index("sessions_expires_at_idx").on(t.expiresAt),
+    check("sessions_token_hash_format", sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+    check("sessions_expiry_after_creation", sql`${t.expiresAt} > ${t.createdAt}`),
   ],
 );
 

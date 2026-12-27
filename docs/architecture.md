@@ -123,11 +123,12 @@ Open points that affect this section (see [ADR-0002](adr/0002-tech-stack.md)): h
 
 ## 4. Data model
 
-The diagram shows the 19 tables of Release 1. `created_at` and `updated_at` are left out to keep it readable.
+The diagram shows the 20 tables of Release 1. `created_at` and `updated_at` are left out to keep it readable.
 
 ```mermaid
 erDiagram
     scholarship_tiers |o--o{ users : "is held by"
+    users ||--o{ sessions : "signs in with"
     semesters ||--o{ settings : "is current in"
     users ||--o{ category_requests : "requests"
     users |o--o{ category_requests : "reviews"
@@ -169,6 +170,12 @@ erDiagram
         user_role role
         varchar student_code UK
         uuid scholarship_tier_id FK
+    }
+
+    sessions {
+        varchar token_hash PK
+        uuid user_id FK
+        timestamptz expires_at
     }
 
     semesters {
@@ -317,7 +324,7 @@ erDiagram
 
 | Group | Tables | Issues |
 |---|---|---|
-| Users and tiers | `users`, `scholarship_tiers` | #35, #25, #43 |
+| Users, sign-in and tiers | `users`, `sessions`, `scholarship_tiers` | #35, #25, #43 |
 | Semesters and rules | `semesters`, `settings` | #21, #28, #42 |
 | Categories | `job_categories`, `category_requests` | #40, #41 |
 | sPLO catalog | `splo_rubrics`, `splo_domains`, `splo_sub_criteria`, `splo_rubric_levels` | #15, #16, #27 |
