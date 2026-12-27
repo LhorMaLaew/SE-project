@@ -1,6 +1,6 @@
 # ADR-0002: Architecture style and tech stack
-- Status: proposed (to be confirmed at the team meeting on 2026-12-25)
-- Date: 2026-12-24
+- Status: accepted
+- Date: 2026-12-27 (proposed 2026-12-24)
 - Deciders: team (Tech Lead: Kamin Inthanon)
 - Related: ADR-0001 (migrations), ADR-0003 (database), #34, #35, #36, #23, #25, #26
 
@@ -18,16 +18,8 @@ Constraints:
   GitHub Actions, Postman/Bruno. 3 backend, 2 frontend/UX, 1 QA, 1 Tech Lead.
 - **Schedule**: test plan 27 Dec, SRDS Part 2 (design baseline) 3 Jan, Sprint 1 mini demo 7 Jan, Release 1 tag 7 Feb, with two reading weeks in between.
 
-## Options considered
-| Option | Pros | Cons |
-|---|---|---|
-| **A. TypeScript, separate API and web in one monorepo: Express + Drizzle + PostgreSQL, React + Vite + Tailwind** | One language; backend and frontend can work in parallel against an OpenAPI contract; API is testable on its own; C4 containers map one-to-one to what runs | Two applications to build and deploy; contract can drift from code |
-| B. Next.js full-stack + PostgreSQL | One deployable unit; familiar to some members | UI and API in one codebase, so work is harder to split by role; contract is implicit; harder API-level testing for QA |
-| C. Laravel (Blade/Inertia) or Spring Boot + React | Strong frameworks; some members experienced | Only part of the team knows them; splits the team; separate CI and test toolchains |
-| D. Supabase / Firebase (BaaS) | Fast to start | Business rules would sit in database policies that are hard to test; student data leaves the team's control (PDPA); NoSQL (Firebase) fits relational reports poorly |
-
-## Decision (proposed)
-Option A, in a **monorepo** (pnpm workspace; one repository per team).
+## Decision
+Use TypeScript end to end with a separate API and web app (option A below), in a **monorepo** (pnpm workspace; one repository per team).
 
 | Layer | Choice |
 |---|---|
@@ -42,17 +34,24 @@ Option A, in a **monorepo** (pnpm workspace; one repository per team).
 | Delivery | Docker images for api and web; GitHub Actions builds, lints and tests every PR and builds images on `main`; staging update path in Open points |
 
 Why Drizzle: the schema is written in TypeScript and queries stay close to SQL, which suits the reporting needs (weighted hours per student
-per semester, audit log, CSV export). It has no code-generation step and no query-engine binary to ship in the Docker image, and
-`drizzle-zod` can reuse table definitions for validation. Prisma was considered as the alternative: it has strong migration tooling and
-documentation, but it adds a generate step and an engine binary to the image.
+per semester, audit log, CSV export). It needs no client generation step, and `drizzle-zod` can reuse
+table definitions for validation. Prisma was the main alternative: it has strong migration tooling and documentation, but it adds its own
+schema language and a client generation step to every build, and its query API is further from SQL.
 
-## Open points (to settle at the meeting)
+## Alternatives considered
+| Option | Pros | Cons |
+|---|---|---|
+| **A. TypeScript, separate API and web in one monorepo: Express + Drizzle + PostgreSQL, React + Vite + Tailwind** | One language; backend and frontend can work in parallel against an OpenAPI contract; API is testable on its own; C4 containers map one-to-one to what runs | Two applications to build and deploy; contract can drift from code |
+| B. Next.js full-stack + PostgreSQL | One deployable unit; familiar to some members | UI and API in one codebase, so work is harder to split by role; contract is implicit; harder API-level testing for QA |
+| C. Laravel (Blade/Inertia) or Spring Boot + React | Strong frameworks; some members experienced | Only part of the team knows them; splits the team; separate CI and test toolchains |
+| D. Supabase / Firebase (BaaS) | Fast to start | Business rules would sit in database policies that are hard to test; student data leaves the team's control (PDPA); NoSQL (Firebase) fits relational reports poorly |
+
+## Open points (do not change the stack)
 1. **Staging deploy path**: GitHub-hosted runners cannot SSH into a private VPN address. Candidates: self-hosted runner on the VM
    (outbound connection only), or the VM pulling new images itself. Not yet tested on the faculty VM.
 2. **Image registry**: GHCR under the organization vs. a personal Docker Hub account.
 3. **Authentication for Release 1**: email + password with synthetic users, or CMU OAuth (to confirm with the client; tracked in the spike #36).
 4. **Private repository**: the syllabus requires a private repo with the instructor as a Read collaborator; check branch protection on the free organization plan.
-5. **Team familiarity with Drizzle**: confirm at the meeting who has used it; plan a short spike if few have.
 
 ## Consequences
 Positive:
@@ -63,7 +62,7 @@ Positive:
 Negative and risks:
 - Two applications and a shared package to maintain; CORS or proxy and session handling must be set up.
 - OpenAPI can drift from the code; mitigate by validating requests and responses against it in CI (to be set up in #34).
-- Drizzle is younger than Prisma and may be less familiar; mitigate with a spike in Sprint 0 and a schema review.
+- Drizzle is younger than Prisma and may be less familiar; mitigate with a short spike at the start of Sprint 1 and a schema review.
 - If the team picks another option, this ADR is superseded by a new one and `deploy/` must be adapted.
 
 ## Related NFRs
