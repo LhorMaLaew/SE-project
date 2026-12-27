@@ -30,7 +30,7 @@ export function createApp({ pingDatabase }: AppDependencies) {
       await pingDatabase();
       res.json({ status: "ok", database: "up" } satisfies Health);
     } catch (error) {
-      console.error("Health check failed:", error instanceof Error ? error.message : error);
+      console.error("Health check failed:", error);
       res.status(503).json({ status: "error", database: "down" } satisfies Health);
     }
   });
