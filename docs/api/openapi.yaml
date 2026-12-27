@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Ngan Tun API
-  version: 1.0.0-draft.3
+  version: 1.0.0-draft.4
   description: |
     API contract for **Release 1** of Ngan Tun, the work-study job platform of the Faculty of Engineering, CMU.
 
@@ -32,7 +32,7 @@ info:
     No endpoint sets a student's tier. SD Admin can only change the required hours of a tier.
 
     ### Provisional parts
-    - Sign-in method: email + password for now, CMU OAuth is still open (ADR-0002).
+    - Sign-in method: email + password in Release 1 (ADR-0002). CMU sign-in may be added later.
     - Incentive rules and the sub-criteria limit wait for #42, required hours per tier for #43, CSV columns for #36.
     - Not decided by the team yet: application deadline, whether hours can be logged after the working day,
       choice-type screening questions, storing PDPA consent, e-mail notices, and an audit log view.
@@ -1173,7 +1173,7 @@ paths:
               type: object
               required: [requiredHours]
               properties:
-                requiredHours: { type: number, minimum: 0, example: 40 }
+                requiredHours: { type: number, minimum: 0, exclusiveMinimum: true, maximum: 9999.99, example: 40 }
       responses:
         '200':
           description: Updated
@@ -1319,6 +1319,7 @@ components:
         total: { type: integer, example: 1 }
     Multiplier:
       type: number
+      description: Up to 2 decimals. More decimals return `422`, so a value is never rounded silently.
       minimum: 1
       maximum: 2
       example: 1.5
