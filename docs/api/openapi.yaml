@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Ngan Tun API
-  version: 1.0.0-draft.2
+  version: 1.0.0-draft.3
   description: |
     API contract for **Release 1** of Ngan Tun, the work-study job platform of the Faculty of Engineering, CMU.
 
@@ -17,6 +17,19 @@ info:
     ### Status codes
     `401` not signed in, `403` not allowed, `404` not found, `409` conflicts with the current state,
     `413`/`415` bad resume file, `422` input fails validation (see `details`).
+
+    ### Hour rules (#21, #22, #28)
+    - **Semester:** a work log counts in the semester that contains its `workDate`, not the semester in which the job was posted.
+      Work that crosses semesters is split by date. The start and end dates of each semester are seed data in Release 1.
+      An sPLO score counts in the semester of its job.
+    - **Rounding:** `hours = minutes / 60` and `weightedHours = minutes / 60 x multiplier`. Each is calculated from the minutes
+      and rounded once, half up, to 2 decimals. Example: 20 minutes at 1.5x gives `hours` 0.33 and `weightedHours` 0.50.
+    - **Totals:** every total is the sum of the rounded values of the approved logs, so three logs of 20 minutes give 0.99 hours.
+      `/me/work-summary` and `/exports/hours.csv` use the same rule and always show the same totals.
+
+    ### Seed data in Release 1
+    User accounts, each student's `scholarshipTierId`, the tiers, the semester dates and the sPLO rubric are loaded from seed data.
+    No endpoint sets a student's tier. SD Admin can only change the required hours of a tier.
 
     ### Provisional parts
     - Sign-in method: email + password for now, CMU OAuth is still open (ADR-0002).
@@ -821,6 +834,7 @@ paths:
       description: |
         Roles: Student whose application was accepted (`403` otherwise). `workDate` cannot be in the future,
         `endTime` must be after `startTime`, and sessions of the same student cannot overlap.
+        A `workDate` outside every known semester returns `422`.
       x-roles: [STUDENT]
       x-issues: [20]
       requestBody:
@@ -899,8 +913,8 @@ paths:
       operationId: approveWorkLog
       summary: Approve hours and calculate weighted hours
       description: |
-        Roles: Job Poster who owns the job. The server calculates `weightedHours = hours x multiplier`,
-        rounded to 2 decimals, and stores the multiplier used. Clients never send weighted hours.
+        Roles: Job Poster who owns the job. The server calculates `weightedHours` from the logged minutes
+        (see "Hour rules") and stores the multiplier used. Clients never send weighted hours.
       x-roles: [JOB_POSTER]
       x-issues: [22]
       requestBody:
@@ -960,7 +974,7 @@ paths:
       tags: [Work logs]
       operationId: getMyWorkSummary
       summary: Get my hours against the scholarship target and my sPLO results
-      description: "Roles: Student. Counts approved work logs only. Without `semester` it uses the current one."
+      description: "Roles: Student. Counts approved work logs whose `workDate` is in the semester. Without `semester` it uses the current one."
       x-roles: [STUDENT]
       x-issues: [21, 43]
       parameters:
@@ -1032,7 +1046,7 @@ paths:
       tags: [Exports]
       operationId: exportHours
       summary: Export approved weighted hours for the Scholarship System
-      description: "Roles: SD Admin. Approved work logs only. Columns are provisional until #36 is answered."
+      description: "Roles: SD Admin. Approved work logs whose `workDate` is in the semester, one row per student and job. Columns are provisional until #36 is answered."
       x-roles: [SD_ADMIN]
       x-issues: [28, 36]
       parameters:
@@ -1057,7 +1071,7 @@ paths:
       tags: [Exports]
       operationId: exportSploScores
       summary: Export sPLO V5 scores for ENGiNX
-      description: "Roles: SD Admin. Columns are provisional until #36 is answered."
+      description: "Roles: SD Admin. Scores of jobs in the semester. Columns are provisional until #36 is answered."
       x-roles: [SD_ADMIN]
       x-issues: [28, 36]
       parameters:
@@ -1348,7 +1362,7 @@ components:
           type: string
           format: uuid
           nullable: true
-          description: Students only
+          description: Students only. Loaded from seed data in Release 1; no endpoint sets it.
     PersonRef:
       type: object
       required: [id, displayName]
@@ -1627,7 +1641,7 @@ components:
         taskSummary: { type: string, minLength: 1, maxLength: 2000 }
     WorkLog:
       type: object
-      required: [id, applicationId, job, student, workDate, startTime, endTime, hours, taskSummary, status, createdAt]
+      required: [id, applicationId, job, student, workDate, semester, startTime, endTime, hours, taskSummary, status, createdAt]
       properties:
         id: { type: string, format: uuid }
         applicationId: { type: string, format: uuid }
@@ -1639,9 +1653,14 @@ components:
             title: { type: string, example: Web developer for a lab website }
         student: { $ref: '#/components/schemas/PersonRef' }
         workDate: { type: string, format: date, example: '2027-02-01' }
+        semester:
+          type: string
+          pattern: '^\d{4}-[123]$'
+          description: Set by the server from `workDate`
+          example: 2569-2
         startTime: { $ref: '#/components/schemas/LocalTime' }
         endTime: { $ref: '#/components/schemas/LocalTime' }
-        hours: { type: number, description: Calculated by the server, example: 3 }
+        hours: { type: number, description: 'Minutes / 60, rounded half up to 2 decimals', example: 3 }
         taskSummary: { type: string, example: Built the contact page }
         status: { $ref: '#/components/schemas/WorkLogStatus' }
         multiplier:
@@ -1652,7 +1671,7 @@ components:
         weightedHours:
           type: number
           nullable: true
-          description: Set at approval
+          description: Set at approval. Minutes / 60 x multiplier, rounded half up to 2 decimals.
           example: 4.5
         feedback: { type: string, nullable: true }
         rating: { type: integer, minimum: 1, maximum: 5, nullable: true }
@@ -1663,12 +1682,12 @@ components:
       required: [semester, approvedHours, weightedHours, targetHours, jobs, splo]
       properties:
         semester: { $ref: '#/components/schemas/Semester' }
-        approvedHours: { type: number, example: 10 }
-        weightedHours: { type: number, example: 15 }
+        approvedHours: { type: number, description: Sum of `hours` of the approved logs, example: 10 }
+        weightedHours: { type: number, description: Sum of `weightedHours` of the approved logs, example: 15 }
         targetHours:
           type: number
           nullable: true
-          description: Required hours of the student's scholarship tier. Null if no tier is set.
+          description: Required hours of the student's scholarship tier. Null only if the seed data gives the student no tier.
           example: 40
         jobs:
           type: array
@@ -1683,7 +1702,7 @@ components:
               weightedHours: { type: number, example: 15 }
         splo:
           type: array
-          description: Every score received in this semester
+          description: Scores of the student's jobs in this semester
           items:
             type: object
             required: [jobId, code, name, level, passed]
@@ -1734,7 +1753,11 @@ components:
       type: object
       required: [currentSemester, maxSubCriteriaPerJob]
       properties:
-        currentSemester: { $ref: '#/components/schemas/Semester' }
+        currentSemester:
+          type: string
+          pattern: '^\d{4}-[123]$'
+          description: Stamped on newly published jobs. It does not decide which semester a work log counts in.
+          example: 2569-2
         maxSubCriteriaPerJob:
           type: integer
           minimum: 1
