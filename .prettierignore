@@ -1,0 +1,10 @@
+dist/
+coverage/
+pnpm-lock.yaml
+*.md
+deploy/
+docs/
+.github/ISSUE_TEMPLATE/
+about/
+pf-backend/
+pf-frontend/

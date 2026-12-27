@@ -49,15 +49,32 @@
 | [`docs/working-agreement.md`](docs/working-agreement.md) | Team working agreement |
 
 ## Getting started
-<!-- TODO (Sprint 0): เติมหลังเลือก tech stack -->
+ต้องมี Node.js 24 ขึ้นไป, [pnpm](https://pnpm.io/installation) 11 และ Docker Desktop (ใช้รันฐานข้อมูลในเครื่อง)
+
 ```bash
-# clone
 git clone https://github.com/LhorMaLaew/SE-project.git
 cd SE-project
-
-# install / run / test
-# TBD
+pnpm install
+cp apps/api/.env.example apps/api/.env
+pnpm db:up    # PostgreSQL ในเครื่อง
+pnpm dev      # เว็บ http://localhost:5173, API http://localhost:3000/api/health
 ```
+
+| Folder | Content |
+|---|---|
+| `apps/api` | Express + Drizzle; ตารางอยู่ที่ `src/db/schema.ts` |
+| `apps/web` | React + Vite + Tailwind |
+| `packages/shared` | zod schema ที่ api กับ web ใช้ร่วมกัน |
+
+ก่อนเปิด PR ให้รันคำสั่งชุดเดียวกับ CI:
+
+| Command | Checks |
+|---|---|
+| `pnpm lint` และ `pnpm format:check` | ESLint และ Prettier (แก้รูปแบบด้วย `pnpm format`) |
+| `pnpm typecheck` | TypeScript |
+| `pnpm test` | Unit tests |
+| `pnpm test:integration` | API กับ PostgreSQL จริง (ต้อง `pnpm db:up` ก่อน) |
+| `pnpm build` | Build ทุก package |
 
 ## Security & privacy
 - ห้าม commit secret, password, API key หรือ token — ใช้ environment variables (ดู `.env.example` เมื่อมี)

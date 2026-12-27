@@ -1,0 +1,20 @@
+# Local development database only. Staging uses deploy/docker-compose.yml.
+name: ngan-tun-dev
+services:
+  db:
+    image: postgres:18-alpine
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ngantun
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ngantun"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+volumes:
+  db-data:
