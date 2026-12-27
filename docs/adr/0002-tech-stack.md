@@ -28,6 +28,7 @@ Use TypeScript end to end with a separate API and web app (option A below), in a
 | ORM and migrations | **Drizzle ORM and drizzle-kit**; migration SQL files are **committed** and applied on container start (ADR-0001) |
 | Backend | Node.js, TypeScript, Express; request validation with zod |
 | API contract | REST, described by an OpenAPI file in `docs/api/openapi.yaml` |
+| Authentication (Release 1) | Email and password with synthetic accounts for all roles, server-side session in an HttpOnly cookie; only password hashes are stored. CMU sign-in may be added later (decided 2026-12-27, #35) |
 | Frontend | React, Vite, TypeScript, Tailwind CSS, TanStack Query, React Hook Form; served by nginx, which proxies `/api` to the backend |
 | Testing | Vitest (unit), Supertest (API integration against a real PostgreSQL), Playwright (end-to-end, QA); the board's `Tests` field links each finished item to its test (RTM) |
 | Quality | ESLint, Prettier, `tsc --noEmit`; coverage reported in CI |
@@ -50,8 +51,7 @@ schema language and a client generation step to every build, and its query API i
 1. **Staging deploy path**: GitHub-hosted runners cannot SSH into a private VPN address. Candidates: self-hosted runner on the VM
    (outbound connection only), or the VM pulling new images itself. Not yet tested on the faculty VM.
 2. **Image registry**: GHCR under the organization vs. a personal Docker Hub account.
-3. **Authentication for Release 1**: email + password with synthetic users, or CMU OAuth (to confirm with the client; tracked in the spike #36).
-4. **Private repository**: the syllabus requires a private repo with the instructor as a Read collaborator; check branch protection on the free organization plan.
+3. **Private repository**: the syllabus requires a private repo with the instructor as a Read collaborator; check branch protection on the free organization plan.
 
 ## Consequences
 Positive:
