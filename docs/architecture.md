@@ -4,34 +4,40 @@
 - Scope: Release 1 (tag `v1.0.0`) with notes on Release 2
 - Related: [PRD](prd.md), [ADR-0001](adr/0001-generate-migrations-before-image-build.md), [ADR-0002](adr/0002-tech-stack.md)
 
-Diagrams are written in Mermaid and render on GitHub.
+Diagrams follow the C4 model and are written as Mermaid flowcharts so they render on GitHub. Dashed arrows are planned for Release 2 or not confirmed yet.
 
 ## 1. System context (C4 level 1)
 
 ```mermaid
-C4Context
-    title System context: Ngan Tun
+flowchart TB
+    student(["<b>Student</b><br/>[Person]<br/>Work-study scholarship student"])
+    poster(["<b>Job Poster</b><br/>[Person]<br/>Faculty or staff who post jobs<br/>and evaluate students"])
+    admin(["<b>SD Admin</b><br/>[Person]<br/>Student Development staff"])
+    coeval(["<b>Co-evaluator</b><br/>[Person, Release 2]<br/>Office staff who help verify hours"])
 
-    Person(student, "Student", "Work-study scholarship student")
-    Person(poster, "Job Poster", "Faculty or staff member who posts jobs and evaluates students")
-    Person(admin, "SD Admin", "Student Development staff who manage categories, rules and exports")
-    Person(coeval, "Co-evaluator", "Office staff who help verify hours (Release 2)")
+    ngantun["<b>Ngan Tun</b><br/>[Software System]<br/>Work-study job posting, applications,<br/>weighted hours and sPLO V5 evaluation"]
 
-    System(ngantun, "Ngan Tun", "Web platform for work-study job posting, applications, weighted hour logging and sPLO V5 evaluation")
+    scholarship["<b>Scholarship System</b><br/>[External System]<br/>Holds scholarship records"]
+    enginx["<b>ENGiNX e-Portfolio</b><br/>[External System]<br/>Holds student sPLO records"]
+    email["<b>Email service</b><br/>[External System, to be confirmed]<br/>Delivers e-mail notices"]
+    sso["<b>CMU sign-in</b><br/>[External System, to be confirmed]<br/>University single sign-on"]
 
-    System_Ext(scholarship, "Scholarship System", "Existing system of the Student Development Unit; receives approved weighted hours")
-    System_Ext(enginx, "ENGiNX e-Portfolio", "Receives sPLO V5 evaluation scores")
-    System_Ext(email, "Email service", "Sends notifications; to be confirmed")
-    System_Ext(sso, "CMU sign-in", "University single sign-on; to be confirmed, Release 1 uses local accounts")
+    student -->|"Searches jobs, applies,<br/>logs hours<br/>[HTTPS]"| ngantun
+    poster -->|"Posts jobs, selects applicants,<br/>verifies hours, evaluates sPLO<br/>[HTTPS]"| ngantun
+    admin -->|"Manages categories,<br/>exports verified data<br/>[HTTPS]"| ngantun
+    coeval -.->|"Confirms hours<br/>in Release 2<br/>[HTTPS]"| ngantun
+    ngantun -->|"Approved weighted hours<br/>[R1: CSV imported by staff,<br/>R2: REST API]"| scholarship
+    ngantun -->|"sPLO V5 scores<br/>[R1: CSV imported by staff,<br/>R2: REST API]"| enginx
+    ngantun -.->|"Sends e-mail notices<br/>[SMTP]"| email
+    ngantun -.->|"Authenticates users<br/>[OAuth 2.0]"| sso
 
-    Rel(student, ngantun, "Searches jobs, applies, logs hours, views summary", "HTTPS")
-    Rel(poster, ngantun, "Posts jobs, selects applicants, verifies hours, evaluates sPLO", "HTTPS")
-    Rel(admin, ngantun, "Manages categories and multipliers, exports verified data", "HTTPS")
-    Rel(coeval, ngantun, "Confirms student hours (Release 2)", "HTTPS")
-    Rel(ngantun, scholarship, "Exports approved weighted hours", "UTF-8 CSV in Release 1, REST API in Release 2")
-    Rel(ngantun, enginx, "Exports sPLO V5 scores", "UTF-8 CSV in Release 1, REST API in Release 2")
-    Rel(ngantun, email, "Sends application result notifications", "SMTP, to be confirmed")
-    Rel(ngantun, sso, "Authenticates users (optional)", "OAuth 2.0, to be confirmed")
+    classDef person fill:#08427b,stroke:#052e56,color:#ffffff
+    classDef system fill:#1168bd,stroke:#0b4884,color:#ffffff
+    classDef container fill:#2f74b5,stroke:#1f5587,color:#ffffff
+    classDef external fill:#6b6b6b,stroke:#4a4a4a,color:#ffffff
+    class student,poster,admin,coeval person
+    class ngantun system
+    class scholarship,enginx,email,sso external
 ```
 
 **Table 1: elements of the context diagram**
@@ -45,7 +51,7 @@ C4Context
 | Ngan Tun | System in scope | Everything in the Release 1 and Release 2 backlog | R1, R2 |
 | Scholarship System | External | Existing system that holds scholarship records. Release 1 uses a CSV file that staff import manually; Release 2 uses an API if its specification is available (#36, #37) | R1 CSV, R2 API |
 | ENGiNX e-Portfolio | External | Holds student sPLO records. Same export path as above | R1 CSV, R2 API |
-| Email service | External, optional | Notifies students of application results (#45). Whether e-mail or in-app notification is used is not decided | To be confirmed |
+| Email service | External, optional | Would deliver e-mail notices. Release 1 notifies students of application results inside the app (#45); e-mail is not decided | To be confirmed |
 | CMU sign-in | External, optional | University login. Release 1 starts with local accounts and synthetic users; the choice is open (ADR-0002, open point 3) | To be confirmed |
 
 Out of scope (see PRD): payment and stipend calculation, automatic eligibility checks against scholarship tiers, native mobile apps.
@@ -53,69 +59,53 @@ Out of scope (see PRD): payment and stipend calculation, automatic eligibility c
 ## 2. Containers (C4 level 2)
 
 ```mermaid
-C4Container
-    title Containers: Ngan Tun
+flowchart LR
+    user(["<b>Student, Job Poster, SD Admin</b><br/>[Person]<br/>Use a web browser"])
 
-    Person(user, "Student, Job Poster, SD Admin", "Use the platform through a web browser")
-    System_Ext(scholarship, "Scholarship System", "Receives approved hours")
-    System_Ext(enginx, "ENGiNX e-Portfolio", "Receives sPLO scores")
+    subgraph ngantun["Ngan Tun [Software System, Docker Compose on the faculty VM]"]
+        web["<b>Web app</b><br/>[Container: React, Vite, TypeScript, nginx]<br/>Screens for all roles, proxies /api"]
+        api["<b>API</b><br/>[Container: Node.js, Express, TypeScript]<br/>Business rules, role checks, CSV export"]
+        db[("<b>Database</b><br/>[Container: PostgreSQL]<br/>Users, jobs, applications,<br/>work logs, evaluations")]
+        files[("<b>Resume storage</b><br/>[Container: Docker volume]<br/>PDF resumes")]
+    end
 
-    System_Boundary(ngantun, "Ngan Tun (Docker Compose on the faculty VM)") {
-        Container(web, "Web app", "React, Vite, TypeScript, Tailwind; served by nginx", "Single-page application for all roles; nginx also proxies /api to the API")
-        Container(api, "API", "Node.js, Express, TypeScript, zod", "REST API: authentication and role checks, business rules, weighted hour calculation, CSV export")
-        ContainerDb(db, "Database", "PostgreSQL, Drizzle migrations", "Users, jobs, categories, applications, work logs, evaluations, audit log")
-        ContainerDb(files, "Resume storage", "Docker volume (files on disk)", "PDF resumes, readable only through the API")
-    }
+    scholarship["<b>Scholarship System</b><br/>[External System]"]
+    enginx["<b>ENGiNX e-Portfolio</b><br/>[External System]"]
 
-    Rel(user, web, "Uses", "HTTPS")
-    Rel(web, api, "Calls", "JSON over HTTPS, via nginx /api")
-    Rel(api, db, "Reads and writes data", "PostgreSQL protocol, TCP 5432")
-    Rel(api, files, "Stores and serves resumes after permission check", "File system")
-    Rel(api, scholarship, "Release 2: sends approved hours; Release 1 produces a CSV file instead", "REST API or UTF-8 CSV")
-    Rel(api, enginx, "Release 2: sends sPLO scores; Release 1 produces a CSV file instead", "REST API or UTF-8 CSV")
+    user -->|"Uses<br/>[HTTPS]"| web
+    web -->|"Calls the REST API<br/>[JSON over HTTP, /api]"| api
+    api -->|"Reads and writes data<br/>[PostgreSQL, TCP 5432]"| db
+    api -->|"Stores and serves resumes<br/>after a permission check<br/>[File system]"| files
+    api -->|"Approved weighted hours<br/>[R1: CSV, R2: REST API]"| scholarship
+    api -->|"sPLO V5 scores<br/>[R1: CSV, R2: REST API]"| enginx
+
+    classDef person fill:#08427b,stroke:#052e56,color:#ffffff
+    classDef system fill:#1168bd,stroke:#0b4884,color:#ffffff
+    classDef container fill:#2f74b5,stroke:#1f5587,color:#ffffff
+    classDef external fill:#6b6b6b,stroke:#4a4a4a,color:#ffffff
+    class user person
+    class web,api,db,files container
+    class scholarship,enginx external
+    style ngantun fill:none,stroke:#1168bd,stroke-dasharray:5 5
 ```
+
+In Release 1 the CSV files are downloaded by SD Admin and imported into the external systems by staff; there is no direct connection yet.
 
 **Table 2: containers**
 
-| Container | Technology | Responsibility | Exposed to |
+| Container | Technology | Responsibility and Release 1 items (issue #) | Reached through |
 |---|---|---|---|
-| Web app | React, Vite, TypeScript, Tailwind, TanStack Query, React Hook Form; static files served by nginx | All screens for the three roles; form validation for user convenience; shows or hides menus by role (never the only access check) | The internet or university network (port 6003 on staging) |
-| API | Node.js, Express, TypeScript, zod; contract in `docs/api/openapi.yaml` | Authentication, role-based access control, job and application rules, work-hour verification with multipliers, sPLO evaluation, CSV export, audit log | Only the web app's nginx; no public port |
-| Database | PostgreSQL; schema and migrations in the repository (ADR-0001, ADR-0003) | Relational data and reports; the single source of truth | Only the API |
-| Resume storage | Docker volume mounted into the API container | Keeps uploaded PDF resumes; downloads go through the API so access can be checked (#25) | Only the API |
+| Web app | React, Vite, TypeScript, Tailwind, TanStack Query, React Hook Form; static files served by nginx | Screens for all roles and form validation; menus follow the role but are never the only access check. **Sign-in and profile:** #35. **Categories and requests:** #40, #41. **Job posts and screening questions:** #15, #44. **Search and apply:** #16, #17. **Applicant review and in-app notices:** #45. **Hours:** #20, #21, #22. **sPLO evaluation:** #27. **Export page:** #28. **Quality:** #23, #26, #34 | HTTPS from the browser (nginx, port 6003 on staging) |
+| API | Node.js, Express, TypeScript, zod; contract in `docs/api/openapi.yaml` | Business rules, session and role checks, weighted-hour calculation, CSV export. **Authentication and access control:** #35, #25. **Categories and requests:** #40, #41. **Jobs and applications:** #15, #16, #17, #44, #45. **Hours and evaluation:** #20, #21, #22, #27. **Export adapter:** #28, #36. **Rules from discovery:** #31, #42, #43. **Quality:** #23, #26, #34 | JSON over HTTP from nginx (`/api`); no public port |
+| Database | PostgreSQL; Drizzle schema and migrations in the repository (ADR-0001, ADR-0003) | Single source of truth for users, categories, jobs, applications, work logs and evaluations. **Stored data:** #15, #16, #17, #20, #21, #22, #27, #28, #35, #40, #41, #44, #45. **Rule flags and reference tables from discovery:** #31, #42, #43. **Quality:** #25, #26, #34 | PostgreSQL protocol (TCP 5432) from the API only |
+| Resume storage | Docker volume mounted into the API container | Keeps uploaded PDF resumes; every download passes an API permission check. **Resume files:** #17. **Access control:** #25 | File system, from the API only |
 
 A shared TypeScript package (`packages/shared`) holds zod schemas used by both the web app and the API. It is a build-time library, not a running container.
 
-### Backlog mapping: Release 1 Must items per container
-
-Every Release 1 Must item (20 items) is covered by at least one container. "Infra" means CI/CD and the Compose deployment.
-
-| Issue | Item | Web | API | DB | Files | Infra |
-|---|---|:-:|:-:|:-:|:-:|:-:|
-| #15 | Create High-Skill job post with multiplier and sPLO sub-criteria | x | x | x | | |
-| #16 | Student searches and filters jobs with rubric preview | x | x | x | | |
-| #17 | Student uploads PDF resume, answers screening questions, applies | x | x | x | x | |
-| #20 | Student logs daily clock-in and clock-out | x | x | x | | |
-| #21 | Student views history, weighted hours, sPLO summary | x | x | x | | |
-| #22 | Job Poster verifies hours; weighted hours calculated | x | x | x | | |
-| #23 | CI security and secret scanning | | | | | x |
-| #25 | PDPA access control for resumes and evaluations | x | x | x | x | |
-| #26 | Page and API response time on staging | x | x | x | | x |
-| #27 | Job Poster evaluates sPLO on a 1-4 scale | x | x | x | | |
-| #28 | Export verified hours and sPLO scores as CSV | x | x | x | | |
-| #34 | Walking skeleton: web, API, DB, CI, staging deploy | x | x | x | x | x |
-| #35 | Role-based authentication and profiles | x | x | x | | |
-| #36 | Spike: Scholarship System and ENGiNX schema | | x | | | |
-| #40 | SD Admin manages categories and multiplier caps | x | x | x | | |
-| #41 | Job Poster requests a new category; SD Admin decides | x | x | x | | |
-| #42 | Discovery: incentive rules and category table | | x | x | | |
-| #43 | Discovery: scholarship tier and required hours table | | x | x | | |
-| #44 | Custom screening questions; edit and close posts | x | x | x | | |
-| #45 | Job Poster reviews applicants, selects, notifies | x | x | x | | |
-
-Notes:
-- #36, #42 and #43 are discovery or spike items. Their results decide the export adapter in the API (#36) and configuration data and rule flags in the database (#42, #43). The incentive rule (multiplier or skill credit, or both) will be stored as independent flags so either answer can be supported.
-- The export is built as an adapter in the API, so Release 2 can replace the CSV writer with an API client without touching the rest (ADR-0004).
+Notes on coverage (all 21 Release 1 items: 20 Must and 1 Should):
+- **Discovery and spike items** have no feature of their own, so each is listed with the container that uses its result: #31 (co-evaluator scope and general job rules) shapes role checks in the API and assignment data in the database; #36 fixes the CSV columns of the export adapter; #42 (incentive rules, category table, sub-criteria limit) and #43 (scholarship tiers and required hours) become rule flags and reference tables, so an answer can change without a code change.
+- **#23** (CI security and secret scanning) runs in GitHub Actions on the web app and API code. **#34** (walking skeleton) crosses the web app, the API and the database and includes the pipeline in section 3.
+- The export is an adapter inside the API, so Release 2 can add an API client next to the CSV writer (ADR-0004).
 
 ## 3. Deployment
 
@@ -129,6 +119,10 @@ Notes:
 
 Open points that affect this section (see [ADR-0002](adr/0002-tech-stack.md)): how GitHub Actions reaches a VM that is only reachable from the university network, which image registry to use, and whether the repository can be private with branch protection on a free organization.
 
-## 4. Data model and links
+## 4. Data model
 
-To be completed by the data model owner: entity-relationship diagram (Mermaid `erDiagram`), links to the database schema file, `docs/api/openapi.yaml` and the Figma file for Release 1.
+To be completed by the data model owner: entity-relationship diagram (Mermaid `erDiagram`).
+
+- Schema file: to be added
+- API: [docs/api/openapi.yaml](api/openapi.yaml)
+- Wireframes: to be added (Figma link or `docs/ux/`)
