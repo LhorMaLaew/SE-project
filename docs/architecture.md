@@ -4,32 +4,33 @@
 - Scope: Release 1 (tag `v1.0.0`) with notes on Release 2
 - Related: [PRD](prd.md), [ADR-0001](adr/0001-generate-migrations-before-image-build.md), [ADR-0002](adr/0002-tech-stack.md)
 
-Diagrams follow the C4 model and are written as Mermaid flowcharts so they render on GitHub. Dashed arrows are planned for Release 2 or not confirmed yet.
+Diagrams follow the C4 model and are written as Mermaid flowcharts so they render on GitHub. Dashed arrows are planned for Release 2 or not confirmed yet. R2 means Release 2. Each diagram shows names only; the table below it gives the details.
 
 ## 1. System context (C4 level 1)
 
 ```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 260, "nodeSpacing": 30, "rankSpacing": 45}}}%%
 flowchart TB
-    student(["<b>Student</b><br/>[Person]<br/>Work-study scholarship student"])
-    poster(["<b>Job Poster</b><br/>[Person]<br/>Faculty or staff who post jobs<br/>and evaluate students"])
-    admin(["<b>SD Admin</b><br/>[Person]<br/>Student Development staff"])
-    coeval(["<b>Co-evaluator</b><br/>[Person, Release 2]<br/>Office staff who help verify hours"])
+    student(["<b>Student</b><br/>[Person]"])
+    poster(["<b>Job Poster</b><br/>[Person]"])
+    admin(["<b>SD Admin</b><br/>[Person]"])
+    coeval(["<b>Co-evaluator</b><br/>[Person, R2]"])
 
-    ngantun["<b>Ngan Tun</b><br/>[Software System]<br/>Work-study job posting, applications,<br/>weighted hours and sPLO V5 evaluation"]
+    ngantun["<b>Ngan Tun</b><br/>[Software System]<br/>Work-study job platform"]
 
-    scholarship["<b>Scholarship System</b><br/>[External System]<br/>Holds scholarship records"]
-    enginx["<b>ENGiNX e-Portfolio</b><br/>[External System]<br/>Holds student sPLO records"]
-    email["<b>Email service</b><br/>[External System, to be confirmed]<br/>Delivers e-mail notices"]
-    sso["<b>CMU sign-in</b><br/>[External System, to be confirmed]<br/>University single sign-on"]
+    scholarship["<b>Scholarship System</b><br/>[External System]"]
+    enginx["<b>ENGiNX e-Portfolio</b><br/>[External System]"]
+    email["<b>Email service</b><br/>[External System]"]
+    sso["<b>CMU sign-in</b><br/>[External System]"]
 
-    student -->|"Searches jobs, applies,<br/>logs hours<br/>[HTTPS]"| ngantun
-    poster -->|"Posts jobs, selects applicants,<br/>verifies hours, evaluates sPLO<br/>[HTTPS]"| ngantun
-    admin -->|"Manages categories,<br/>exports verified data<br/>[HTTPS]"| ngantun
-    coeval -.->|"Confirms hours<br/>in Release 2<br/>[HTTPS]"| ngantun
-    ngantun -->|"Approved weighted hours<br/>[R1: CSV imported by staff,<br/>R2: REST API]"| scholarship
-    ngantun -->|"sPLO V5 scores<br/>[R1: CSV imported by staff,<br/>R2: REST API]"| enginx
-    ngantun -.->|"Sends e-mail notices<br/>[SMTP]"| email
-    ngantun -.->|"Authenticates users<br/>[OAuth 2.0]"| sso
+    student -->|"Applies,<br/>logs hours<br/>[HTTPS]"| ngantun
+    poster -->|"Posts jobs,<br/>evaluates<br/>[HTTPS]"| ngantun
+    admin -->|"Sets rules,<br/>exports data<br/>[HTTPS]"| ngantun
+    coeval -.->|"Confirms<br/>hours<br/>[HTTPS]"| ngantun
+    ngantun -->|"Weighted hours<br/>[CSV, R2: REST]"| scholarship
+    ngantun -->|"sPLO scores<br/>[CSV, R2: REST]"| enginx
+    ngantun -.->|"Notices<br/>[SMTP]"| email
+    ngantun -.->|"Sign-in<br/>[OAuth 2.0]"| sso
 
     classDef person fill:#08427b,stroke:#052e56,color:#ffffff
     classDef system fill:#1168bd,stroke:#0b4884,color:#ffffff
@@ -59,25 +60,26 @@ Out of scope (see PRD): payment and stipend calculation, automatic eligibility c
 ## 2. Containers (C4 level 2)
 
 ```mermaid
-flowchart LR
-    user(["<b>Student, Job Poster, SD Admin</b><br/>[Person]<br/>Use a web browser"])
+%%{init: {"flowchart": {"wrappingWidth": 260, "nodeSpacing": 30, "rankSpacing": 45}}}%%
+flowchart TB
+    user(["<b>Student, Job Poster, SD Admin</b><br/>[Person]"])
 
-    subgraph ngantun["Ngan Tun [Software System, Docker Compose on the faculty VM]"]
-        web["<b>Web app</b><br/>[Container: React, Vite, TypeScript, nginx]<br/>Screens for all roles, proxies /api"]
-        api["<b>API</b><br/>[Container: Node.js, Express, TypeScript]<br/>Business rules, role checks, CSV export"]
-        db[("<b>Database</b><br/>[Container: PostgreSQL]<br/>Users, jobs, applications,<br/>work logs, evaluations")]
-        files[("<b>Resume storage</b><br/>[Container: Docker volume]<br/>PDF resumes")]
+    subgraph ngantun["<b>Ngan Tun</b>"]
+        web["<b>Web app</b><br/>[Container: React, nginx]"]
+        api["<b>API</b><br/>[Container: Node.js, Express]"]
+        db[("<b>Database</b><br/>[Container: PostgreSQL]")]
+        files[("<b>Resume storage</b><br/>[Container: Docker volume]")]
     end
 
     scholarship["<b>Scholarship System</b><br/>[External System]"]
     enginx["<b>ENGiNX e-Portfolio</b><br/>[External System]"]
 
-    user -->|"Uses<br/>[HTTPS]"| web
-    web -->|"Calls the REST API<br/>[JSON over HTTP, /api]"| api
-    api -->|"Reads and writes data<br/>[PostgreSQL, TCP 5432]"| db
-    api -->|"Stores and serves resumes<br/>after a permission check<br/>[File system]"| files
-    api -->|"Approved weighted hours<br/>[R1: CSV, R2: REST API]"| scholarship
-    api -->|"sPLO V5 scores<br/>[R1: CSV, R2: REST API]"| enginx
+    user -->|"Uses [HTTPS]"| web
+    web -->|"Calls [JSON over HTTP]"| api
+    api -->|"Reads, writes<br/>[TCP 5432]"| db
+    api -->|"PDF resumes<br/>[File system]"| files
+    api -->|"Weighted hours<br/>[CSV, R2: REST]"| scholarship
+    api -->|"sPLO scores<br/>[CSV, R2: REST]"| enginx
 
     classDef person fill:#08427b,stroke:#052e56,color:#ffffff
     classDef system fill:#1168bd,stroke:#0b4884,color:#ffffff
