@@ -328,4 +328,4 @@ erDiagram
 
 - Schema file: [apps/api/src/db/schema.ts](../apps/api/src/db/schema.ts)
 - API: [docs/api/openapi.yaml](api/openapi.yaml)
-- Wireframes: to be added (Figma link or `docs/ux/`)
+- Wireframes: [Figma: Ngan Tun R1 Wireframes](https://www.figma.com/design/yqvlO3e8xk2ztKaGD7QByc/Ngan-Tun-R1-Wireframes?node-id=0-1)
