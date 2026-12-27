@@ -14,7 +14,7 @@
 | Name | Role |
 |------|------|
 | _TBD_ | Product Owner (client liaison) |
-| _TBD_ | Scrum Master |
+| [@Thanik30](https://github.com/Thanik30) | Scrum Master |
 | _TBD_ | Developers |
 
 ## Links
