@@ -53,7 +53,7 @@ flowchart TB
 | Scholarship System | External | Existing system that holds scholarship records. Release 1 uses a CSV file that staff import manually; Release 2 uses an API if its specification is available (#36, #37) | R1 CSV, R2 API |
 | ENGiNX e-Portfolio | External | Holds student sPLO records. Same export path as above | R1 CSV, R2 API |
 | Email service | External, optional | Would deliver e-mail notices. Release 1 notifies students of application results inside the app (#45); e-mail is not decided | To be confirmed |
-| CMU sign-in | External, optional | University login. Release 1 starts with local accounts and synthetic users; the choice is open (ADR-0002, open point 3) | To be confirmed |
+| CMU sign-in | External, optional | University login. Not used in Release 1, which signs users in with email and password on synthetic accounts (ADR-0002); may be added later | After R1, to be confirmed |
 
 Out of scope (see PRD): payment and stipend calculation, automatic eligibility checks against scholarship tiers, native mobile apps.
 
@@ -113,7 +113,7 @@ Notes on coverage (all 21 Release 1 items: 20 Must and 1 Should):
 
 | Question | Answer | Status |
 |---|---|---|
-| **Where is staging?** | A faculty VM assigned to group SE03, running Docker Compose with four parts: web (nginx), API, PostgreSQL and the resume volume. Public address https://se03.cpecmu.com, nginx on port 6003. API and database ports are not published. Only synthetic data is used. | Running with the instructor's sample application; Ngan Tun not yet deployed |
+| **Where is staging?** | A faculty VM assigned to group SE03, running Docker Compose with web (nginx), API and PostgreSQL. The resume volume is added with the resume upload (#17). Public address https://se03.cpecmu.com, nginx on port 6003. API and database ports are not published. Only synthetic data is used. | Running with the instructor's sample application; Ngan Tun not yet deployed |
 | **Where is production (Release 2)?** | The same VM unless the faculty provides a production server (proposal assumption 4; to be confirmed with the client by Sprint 2). The same Compose files are used with a different environment file. | To be confirmed |
 | **How does code get there (CI/CD)?** | GitHub Actions on every pull request: install, lint, type check, unit tests, API integration tests against a PostgreSQL service container, build. A red build blocks the merge. On `main`: build the api and web images, push them to a registry, update staging. Releases are tagged `v1.0.0` (Release 1) and `v2.0.0` (Release 2) with release notes. | `ci.yml` is still a placeholder; real pipeline in #34 |
 | **How are secrets handled?** | No secrets in the repository. Runtime secrets (database passwords, session secret) live in a `.env` file on the VM that is git-ignored; only `.env.example` is committed. CI and registry credentials are GitHub Actions secrets. GitHub secret scanning with push protection and Dependabot are on. | Scanning on; app secrets to be set up in #34 |
