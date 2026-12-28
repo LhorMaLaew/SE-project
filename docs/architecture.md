@@ -53,7 +53,7 @@ flowchart TB
 | Scholarship System | External | Existing system that holds scholarship records. Release 1 uses a CSV file that staff import manually; Release 2 uses an API if its specification is available (#36, #37) | R1 CSV, R2 API |
 | ENGiNX e-Portfolio | External | Holds student sPLO records. Same export path as above | R1 CSV, R2 API |
 | Email service | External, optional | Would deliver e-mail notices. Release 1 notifies students of application results inside the app (#45); e-mail is not decided | To be confirmed |
-| CMU sign-in | External, optional | University login. Release 1 starts with local accounts and synthetic users; the choice is open (ADR-0002, open point 3) | To be confirmed |
+| CMU sign-in | External, optional | University login. Not used in Release 1, which signs users in with email and password on synthetic accounts (ADR-0002); may be added later | After R1, to be confirmed |
 
 Out of scope (see PRD): payment and stipend calculation, automatic eligibility checks against scholarship tiers, native mobile apps.
 
@@ -113,7 +113,7 @@ Notes on coverage (all 21 Release 1 items: 20 Must and 1 Should):
 
 | Question | Answer | Status |
 |---|---|---|
-| **Where is staging?** | A faculty VM assigned to group SE03, running Docker Compose with four parts: web (nginx), API, PostgreSQL and the resume volume. Public address https://se03.cpecmu.com, nginx on port 6003. API and database ports are not published. Only synthetic data is used. | Running with the instructor's sample application; Ngan Tun not yet deployed |
+| **Where is staging?** | A faculty VM assigned to group SE03, running Docker Compose with web (nginx), API and PostgreSQL. The resume volume is added with the resume upload (#17). Public address https://se03.cpecmu.com, nginx on port 6003. API and database ports are not published. Only synthetic data is used. | Running with the instructor's sample application; Ngan Tun not yet deployed |
 | **Where is production (Release 2)?** | The same VM unless the faculty provides a production server (proposal assumption 4; to be confirmed with the client by Sprint 2). The same Compose files are used with a different environment file. | To be confirmed |
 | **How does code get there (CI/CD)?** | GitHub Actions on every pull request: install, lint, type check, unit tests, API integration tests against a PostgreSQL service container, build. A red build blocks the merge. On `main`: build the api and web images, push them to a registry, update staging. Releases are tagged `v1.0.0` (Release 1) and `v2.0.0` (Release 2) with release notes. | `ci.yml` is still a placeholder; real pipeline in #34 |
 | **How are secrets handled?** | No secrets in the repository. Runtime secrets (database passwords, session secret) live in a `.env` file on the VM that is git-ignored; only `.env.example` is committed. CI and registry credentials are GitHub Actions secrets. GitHub secret scanning with push protection and Dependabot are on. | Scanning on; app secrets to be set up in #34 |
@@ -123,8 +123,216 @@ Open points that affect this section (see [ADR-0002](adr/0002-tech-stack.md)): h
 
 ## 4. Data model
 
-To be completed by the data model owner: entity-relationship diagram (Mermaid `erDiagram`).
+The diagram shows the 20 tables of Release 1. `created_at` and `updated_at` are left out to keep it readable.
 
-- Schema file: to be added
+```mermaid
+erDiagram
+    scholarship_tiers |o--o{ users : "is held by"
+    users ||--o{ sessions : "signs in with"
+    semesters ||--o{ settings : "is current in"
+    users ||--o{ category_requests : "requests"
+    users |o--o{ category_requests : "reviews"
+    job_categories |o--o{ category_requests : "results from"
+    splo_rubrics ||--o{ splo_domains : "contains"
+    splo_domains ||--o{ splo_sub_criteria : "groups"
+    splo_sub_criteria ||--o{ splo_rubric_levels : "has levels"
+    users ||--o{ jobs : "posts"
+    job_categories ||--o{ jobs : "classifies"
+    semesters ||--o{ jobs : "schedules"
+    splo_rubrics ||--o{ jobs : "applies to"
+    jobs ||--o{ job_sub_criteria : "selects"
+    splo_sub_criteria ||--o{ job_sub_criteria : "is selected in"
+    jobs ||--o{ job_questions : "asks"
+    jobs ||--o{ applications : "receives"
+    users ||--o{ applications : "submits"
+    applications ||--o{ application_answers : "contains"
+    job_questions ||--o{ application_answers : "is answered by"
+    users ||--o{ notifications : "receives"
+    applications ||--o{ notifications : "triggers"
+    applications ||--o{ work_logs : "records"
+    users |o--o{ work_logs : "reviews"
+    applications ||--o| evaluations : "is evaluated by"
+    users ||--o{ evaluations : "writes"
+    evaluations ||--o{ evaluation_scores : "contains"
+    splo_sub_criteria ||--o{ evaluation_scores : "is scored in"
+
+    scholarship_tiers {
+        uuid id PK
+        varchar name UK
+        numeric required_hours
+    }
+
+    users {
+        uuid id PK
+        varchar email UK
+        text password_hash
+        varchar display_name
+        user_role role
+        varchar student_code UK
+        uuid scholarship_tier_id FK
+    }
+
+    sessions {
+        varchar token_hash PK
+        uuid user_id FK
+        timestamptz expires_at
+    }
+
+    semesters {
+        varchar code PK
+        date starts_on
+        date ends_on
+    }
+
+    settings {
+        integer id PK
+        varchar current_semester FK
+        integer max_sub_criteria_per_job
+    }
+
+    job_categories {
+        uuid id PK
+        varchar name UK
+        varchar description
+        job_type job_type
+        numeric max_multiplier
+        boolean is_active
+    }
+
+    category_requests {
+        uuid id PK
+        uuid requested_by FK
+        varchar name
+        varchar description
+        numeric proposed_multiplier
+        category_request_status status
+        text rejection_reason
+        uuid reviewed_by FK
+        timestamptz reviewed_at
+        uuid category_id FK
+    }
+
+    splo_rubrics {
+        varchar version PK
+        boolean is_active
+    }
+
+    splo_domains {
+        uuid id PK
+        varchar rubric_version FK
+        integer number
+        varchar name
+    }
+
+    splo_sub_criteria {
+        uuid id PK
+        uuid domain_id FK
+        varchar code
+        varchar name
+    }
+
+    splo_rubric_levels {
+        uuid sub_criterion_id PK, FK
+        integer level PK
+        text descriptor
+    }
+
+    jobs {
+        uuid id PK
+        uuid poster_id FK
+        uuid category_id FK
+        varchar semester FK
+        varchar rubric_version FK
+        varchar title
+        varchar description
+        numeric multiplier
+        integer openings
+        job_status status
+    }
+
+    job_sub_criteria {
+        uuid job_id PK, FK
+        uuid sub_criterion_id PK, FK
+    }
+
+    job_questions {
+        uuid id PK
+        uuid job_id FK
+        integer position
+        varchar text
+    }
+
+    applications {
+        uuid id PK
+        uuid job_id FK
+        uuid student_id FK
+        varchar resume_file_key UK
+        varchar resume_original_name
+        integer resume_size_bytes
+        application_status status
+        text decision_message
+        timestamptz decided_at
+    }
+
+    application_answers {
+        uuid application_id PK, FK
+        uuid question_id PK, FK
+        varchar answer
+    }
+
+    notifications {
+        uuid id PK
+        uuid user_id FK
+        uuid application_id FK
+        notification_type type
+        text message
+        boolean is_read
+    }
+
+    work_logs {
+        uuid id PK
+        uuid application_id FK
+        date work_date
+        time start_time
+        time end_time
+        numeric hours
+        varchar task_summary
+        work_log_status status
+        numeric multiplier
+        numeric weighted_hours
+        varchar feedback
+        integer rating
+        uuid reviewed_by FK
+        timestamptz reviewed_at
+    }
+
+    evaluations {
+        uuid id PK
+        uuid application_id FK, UK
+        uuid evaluator_id FK
+        varchar comment
+    }
+
+    evaluation_scores {
+        uuid evaluation_id PK, FK
+        uuid sub_criterion_id PK, FK
+        integer level
+    }
+```
+
+**Table 3: tables and the Release 1 items they support**
+
+| Group | Tables | Issues |
+|---|---|---|
+| Users, sign-in and tiers | `users`, `sessions`, `scholarship_tiers` | #35, #25, #43 |
+| Semesters and rules | `semesters`, `settings` | #21, #28, #42 |
+| Categories | `job_categories`, `category_requests` | #40, #41 |
+| sPLO catalog | `splo_rubrics`, `splo_domains`, `splo_sub_criteria`, `splo_rubric_levels` | #15, #16, #27 |
+| Jobs | `jobs`, `job_sub_criteria`, `job_questions` | #15, #16, #44 |
+| Applications | `applications`, `application_answers`, `notifications` | #17, #45, #25 |
+| Work hours | `work_logs` | #20, #21, #22, #28 |
+| Evaluation | `evaluations`, `evaluation_scores` | #27, #28, #25 |
+
+- Schema file: [apps/api/src/db/schema.ts](../apps/api/src/db/schema.ts)
 - API: [docs/api/openapi.yaml](api/openapi.yaml)
-- Wireframes: to be added (Figma link or `docs/ux/`)
+- Wireframes: [Figma: Ngan Tun R1 Wireframes](https://www.figma.com/design/yqvlO3e8xk2ztKaGD7QByc/Ngan-Tun-R1-Wireframes?node-id=0-1)
