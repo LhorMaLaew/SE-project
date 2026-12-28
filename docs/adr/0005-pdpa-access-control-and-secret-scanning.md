@@ -10,7 +10,7 @@
 
 ## Decision
 
-We enforce server-side RBAC and resource-ownership checks in `apps/api` (Express + Drizzle + Zod), restrict all non-production environments to synthetic/anonymized data, and require automated Dependabot and GitHub Secret Scanning checks on every PR and release.
+We enforce server-side RBAC and resource-ownership checks in `apps/api` (Express + Drizzle + Zod), restrict all non-production environments to synthetic/anonymized data, and enable Dependabot and GitHub Secret Scanning on the repository, reviewing open alerts before each release.
 
 ### 1. Server-Side RBAC & Ownership Middleware (`#25`, `#35`)
 - Implement centralized authentication and role/ownership middleware in `apps/api` (Node + Express + TypeScript) using **Zod** for request validation and **Drizzle ORM** (PostgreSQL) to verify resource ownership on every request.
@@ -27,8 +27,8 @@ We enforce server-side RBAC and resource-ownership checks in `apps/api` (Express
 ### 2. Strict Synthetic & Anonymized Data Policy (PDPA)
 - All local seeds, automated test fixtures (`Vitest`, `Supertest`, `Playwright`), staging deployments, client review recordings, and Public Demo Day environments use strictly synthetic or anonymized sample data—never real student personal data, real resumes, or actual evaluation scores.
 
-### 3. Automated CI Security & Secret Scanning (`#23`)
-- Enable **GitHub Dependabot** and **GitHub Secret Scanning with push protection** on `LhorMaLaew/SE-project`.
+### 3. Repository Security & Secret Scanning (`#23`)
+- Enable **GitHub Dependabot** and **GitHub Secret Scanning with push protection** on the `LhorMaLaew/SE-project` repository, and review open alerts before each release.
 - Block `.env` and credential files via `.gitignore`; keep only sanitized placeholders in `deploy/.env.example`, verify `deploy/logs/migration.log` contains no secrets or real data, and inject runtime secrets solely via environment variables / GitHub Actions Secrets.
 - Verify access control (`HTTP 200` vs `HTTP 403`) via automated `Supertest` integration tests in CI and enforce **0 unresolved critical/high alerts** and **0 exposed secrets** in `docs/definition-of-done.md` and `.github/pull_request_template.md`.
 
@@ -43,12 +43,13 @@ We enforce server-side RBAC and resource-ownership checks in `apps/api` (Express
 
 ## Consequences
 
-- **Becomes easier:** Automated, repeatable verification of `#23` and `#25` in CI (`Supertest` + GitHub Security tab); clear PDPA protection across staging and Public Demo Day; straightforward addition of `Co-evaluator` permissions (`#47`) in Release 2.
-- **Becomes harder:** Adding new student-data endpoints requires wiring ownership middleware and writing negative (`403`) integration tests; Dependabot alerts require periodic triage across Sprints 1–4.
-- **Risks accepted:** Authorization relies on developers consistently applying the Express middleware to protected routes—mitigated by mandatory PR review (`≥ 1` approval), `docs/definition-of-done.md`, and `Supertest` RBAC checks in CI.
+- **Becomes easier:** Automated, repeatable verification of `#25` in CI (`Supertest`) and repository-level security monitoring for `#23` via the GitHub Security tab; clear PDPA protection across staging and Public Demo Day; straightforward addition of `Co-evaluator` permissions (`#47`) in Release 2.
+- **Becomes harder:** Adding new student-data endpoints requires wiring ownership middleware and writing negative (`403`) integration tests; Dependabot alerts require periodic triage before each release across Sprints 1–4.
+- **Risks accepted:**
+  - Authorization relies on developers consistently applying the Express middleware to protected routes—mitigated by mandatory PR review (`≥ 1` approval), `docs/definition-of-done.md`, and `Supertest` RBAC checks in CI.
+  - GitHub Secret Scanning and branch protection depend on the repository remaining public on the GitHub Free plan; if the repository is moved to private on a free plan, both features become unavailable and must be replaced with alternatives (e.g., CI-based secret scanning such as Gitleaks/TruffleHog and stricter manual review enforcement).
 
 ## Related NFRs
 
-- **`#23` (CI security and secret scanning setup):** Directly supported by enabling Dependabot, GitHub Secret Scanning with push protection, `.gitignore` blocking `.env`/mock keys, and enforcing 0 critical/high alerts and 0 exposed secrets in DoD.
+- **`#23` (CI security and secret scanning setup):** Directly supported by enabling Dependabot and GitHub Secret Scanning with push protection on the repository, reviewing open alerts before each release, blocking `.env`/mock keys via `.gitignore`, and enforcing 0 critical/high alerts and 0 exposed secrets in DoD.
 - **`#25` (PDPA access control for student resumes and evaluation records):** Directly supported by Express server-side RBAC/ownership middleware returning `HTTP 200` for authorized roles and `HTTP 403 Forbidden` with zero leaked data for unauthorized users, verified via `Supertest`.
-
