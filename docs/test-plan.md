@@ -4,7 +4,7 @@
 **Team:** หล่อมาแล้วคร้าบบบ (LhorMaLaew / SE03)  
 **Client:** Student Development Unit, Faculty of Engineering, Chiang Mai University (Contact: P'Ann, coordinated via BA TA Suriyo Lumsom / `Suriyo05`)  
 **Author (QA Lead & Scrum Master):** Thanik Sirithon (`670610704` / `Thanik30`)  
-**Document Version:** v1.1 (Sprint 0 Submission)  
+**Document Version:** v1.2 (Sprint 0 Submission)  
 **Submission Date:** Tuesday, 29 Dec 2026 (Sprint 0 Submission)
 
 ## 1. Related Artifacts & Links
@@ -16,9 +16,10 @@
 | Notion Team Space (PRD, Meetings, Execution Report) | https://cmu.to/Wx8lJ |
 | Test Plan File Path | `docs/test-plan.md` |
 | Definition of Done & PR Template | `docs/definition-of-done.md` / `.github/pull_request_template.md` |
+| Data Export Strategy (ADR-0004) | `docs/adr/0004-data-export-csv-fallback-to-api.md` |
 | Security & PDPA Decision (ADR-0005) | `docs/adr/0005-pdpa-access-control-and-secret-scanning.md` |
 | API Contract (OpenAPI) | `docs/api/openapi.yaml` |
-| Staging Environment URL | See `README.md` (updated after `#34` Walking Skeleton deployment) |
+| Staging Environment URL | `<Paste exact Staging URL from README.md>` |
 
 ## 2. Test Objectives & Success Metrics
 
@@ -27,7 +28,7 @@ This Test Plan defines the verification and validation strategy for **Ngan Tun**
 | Success Metric | Target (by Release 2) | Verification Method & Timing |
 | :--- | :--- | :--- |
 | Job posting & work-log approval time | ≤ 10 minutes per job posting and task approval | System timestamps / timed UAT walkthrough with P'Ann and job posters at Release 2 review (8–10 Mar 2027) |
-| High-Skill job matching rate | ≥ 80% of posted jobs matched to High-Skill jobs | Database query comparing matched High-Skill jobs against total posted jobs at Release 2 review |
+| High-Skill job matching rate | ≥ 80% of posted High-Skill jobs matched with students | Database query comparing matched High-Skill jobs against total posted High-Skill jobs at Release 2 review |
 | Data export readiness (Scholarship System & ENGiNX) | 100% of approved weighted work hours and sPLO V5 scores (levels 1–4) exportable in agreed schema with 0 format errors | Automated export validation and dry-run import check with SD staff at Release 2 review |
 | sPLO V5 evaluation completeness | 100% of completed High-Skill assignments evaluated on the 1–4 sPLO V5 rubric scale before export | Database audit comparing completed High-Skill jobs against submitted rubric evaluations at Release 2 review |
 | User satisfaction score | ≥ 4.0 / 5.0 average satisfaction rating | Post-UAT and client review survey with SD staff, Job Posters, and Students at Release 2 review (8–10 Mar 2027) |
@@ -114,8 +115,8 @@ Defects discovered during testing are logged as GitHub Issues with the `bug` lab
 
 | Severity | Definition | Target Resolution |
 | :--- | :--- | :--- |
-| **Critical** | System crash, data loss, security/PDPA leak (`#23`/`#25`), or blocked core Release 1/2 flow with no workaround | Fix immediately; **blocks release tag** |
-| **High** | Major feature fails acceptance criteria (e.g., wrong weighted-hour math, broken CSV export, `403` bypassed) | Fix within current sprint; **blocks release tag** |
+| **Critical** | System crash, data loss, security/PDPA leak (`#23`/`#25`, e.g., `HTTP 403` bypassed), or blocked core Release 1/2 flow with no workaround | Fix immediately; **blocks release tag** |
+| **High** | Major feature fails acceptance criteria (e.g., wrong weighted-hour math, broken CSV export, broken job application submission) | Fix within current sprint; **blocks release tag** |
 | **Medium** | Non-blocking functional defect or partial edge-case failure with a clear workaround | Fix in current or next sprint |
 | **Low** | Minor UI/copy issue, spacing defect, or cosmetic typo with no functional impact | Fix when capacity allows / backlog |
 
@@ -148,7 +149,7 @@ Synchronized with `docs/definition-of-done.md` and `.github/pull_request_templat
 | Sprint / Milestone | Date | QA / Testing Deliverables & Activities |
 | :--- | :--- | :--- |
 | **Sprint 0** | 21–27 Dec 2026 | Submit `docs/test-plan.md` (1%) *(submitted 29 Dec 2026)*; verify CI security & secret scanning (`#23`). |
-| **Sprint 1** | 28 Dec 2026 – 10 Jan 2027 | Begin populating board `Tests` field; test Sprint 1 PBIs (`#15–#17`, `#40–#41`, `#44`) & PDPA RBAC (`#25`); close Discovery `#31`; Internal Mini Demo (Thu 7 Jan); **Short Client Review #1** (early feedback before R1, per Proposal feedback); report CI/test counts in Progress Report 1 (Sun 10 Jan). |
+| **Sprint 1** | 28 Dec 2026 – 10 Jan 2027 | Begin populating board `Tests` field; test Sprint 1 PBIs (`#35` login/RBAC auth, `#15–#17`, `#40–#41`, `#44`) & PDPA RBAC (`#25`); close Discovery `#31`; Internal Mini Demo (Thu 7 Jan); **Short Client Review #1** (early feedback before R1, per Proposal feedback); report CI/test counts in Progress Report 1 (Sun 10 Jan). |
 | **Midterm Break** | 11–24 Jan 2027 | No sprint deadlines. |
 | **Sprint 2 (Release 1)** | 25 Jan – 7 Feb 2027 | Execute staging load test (`#26`); `Playwright` E2E test R1 flow & UTF-8 CSV export (`#28`); Feature Freeze (`5–6 Feb`); verify Release 1 Tag `v1.0.0` + Progress Report 2 (**Sun 7 Feb**); followed by Release 1 Client Review (**8–12 Feb**) & Role Rotation (**Sun 14 Feb**). |
 | **Sprint 3** | 8–21 Feb 2027 | Triage R1 client feedback (by 14 Feb); Internal Mini Demo 2 (Thu 18 Feb); **Short Client Review #2** (early R2 feedback); submit **Test Cases + RTM (2.5%)** + Progress Report 3 (**Sun 21 Feb**). |
