@@ -19,7 +19,7 @@
 | Data Export Strategy (ADR-0004) | `docs/adr/0004-data-export-csv-fallback-to-api.md` |
 | Security & PDPA Decision (ADR-0005) | `docs/adr/0005-pdpa-access-control-and-secret-scanning.md` |
 | API Contract (OpenAPI) | `docs/api/openapi.yaml` |
-| Staging Environment URL | `<Paste exact Staging URL from README.md>` |
+| Staging Environment URL | `https://se03.cpecmu.com` |
 
 ## 2. Test Objectives & Success Metrics
 
